@@ -1,0 +1,109 @@
+{
+  "$schema": "./profile.schema.json",
+  "schemaVersion": 1,
+  "id": "gym",
+  "displayName": "Gym",
+  "productName": "Revisit Gym",
+  "accentColor": "#1D4ED8",
+  "terminology": {
+    "customer": "Member",
+    "customers": "Members",
+    "item": "Plan",
+    "items": "Plans & services",
+    "catalogHeadline": "What plans and services do you offer?"
+  },
+  "modules": [
+    "memberships",
+    "checkIn",
+    "renewalReminders",
+    "freeze"
+  ],
+  "retention": {
+    "regularWindowDays": 30,
+    "regularMinVisits": 3,
+    "overdueDays": 10,
+    "minGapFloorDays": 2,
+    "useFollowUpDate": false
+  },
+  "winbackOffer": {
+    "text": "A free personal training session when you come back",
+    "kind": "freeItem",
+    "valueBp": 0,
+    "maxPaise": 50000,
+    "validityDays": 14
+  },
+  "loyalty": {
+    "enabled": true,
+    "milestones": [
+      {
+        "visit": 5,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 500,
+          "maxPaise": 10000
+        }
+      },
+      {
+        "visit": 10,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 1000,
+          "maxPaise": 50000
+        }
+      },
+      {
+        "visit": 25,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 1500,
+          "maxPaise": 100000
+        }
+      }
+    ],
+    "everyN": null
+  },
+  "defaultGstRateBp": 1800,
+  "catalogTemplates": [
+    {
+      "name": "Monthly Membership",
+      "type": "membership",
+      "pricePaise": 150000,
+      "category": "Membership",
+      "gstRateBp": 1800,
+      "validityDays": 30
+    },
+    {
+      "name": "Quarterly Membership",
+      "type": "membership",
+      "pricePaise": 400000,
+      "category": "Membership",
+      "gstRateBp": 1800,
+      "validityDays": 90
+    },
+    {
+      "name": "Annual Membership",
+      "type": "membership",
+      "pricePaise": 1200000,
+      "category": "Membership",
+      "gstRateBp": 1800,
+      "validityDays": 365
+    },
+    {
+      "name": "Personal Training Session",
+      "type": "service",
+      "pricePaise": 50000,
+      "category": "Training",
+      "gstRateBp": 1800,
+      "durationMin": 60,
+      "sessions": 1
+    },
+    {
+      "name": "Day Pass",
+      "type": "service",
+      "pricePaise": 20000,
+      "category": "Membership",
+      "gstRateBp": 1800,
+      "validityDays": 1
+    }
+  ]
+}

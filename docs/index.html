@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Revisit — billing that brings your regulars back</title>
+<meta name="description" content="Windows billing app for cafés, salons, gyms, boutiques and clinics. Spots regulars who stopped coming and helps win them back.">
+<style>
+  :root {
+    --ink: #0f172a; --muted: #475569; --line: #e2e8f0; --bg: #f8fafc; --card: #fff; --brand: #0f766e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #f1f5f9; --muted: #94a3b8; --line: #334155; --bg: #0f172a; --card: #1e293b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+  main { max-width: 1040px; margin: 0 auto; padding: 48px 20px 64px; }
+  header { text-align: center; margin-bottom: 40px; }
+  .logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; color: var(--brand); }
+  h1 { font-size: clamp(28px, 4.5vw, 44px); line-height: 1.15; margin: 18px 0 12px; letter-spacing: -0.02em; }
+  .lead { font-size: 18px; color: var(--muted); max-width: 640px; margin: 0 auto; }
+  h2 { font-size: 22px; margin: 0 0 6px; }
+  .pick { text-align: center; margin: 8px 0 20px; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+  .biz {
+    --c: #0f766e;
+    display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+    padding: 26px 16px 20px; border-radius: 18px; background: var(--card); border: 2px solid var(--line);
+    color: inherit; text-decoration: none; transition: transform .12s, border-color .12s, box-shadow .12s;
+  }
+  .biz:hover, .biz:focus-visible { transform: translateY(-3px); border-color: var(--c); box-shadow: 0 10px 24px -12px var(--c); outline: none; }
+  .biz svg { width: 56px; height: 56px; color: var(--c); }
+  .biz .who { font-size: 19px; font-weight: 700; white-space: nowrap; }
+  .biz .what { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+  .biz .dl { margin-top: auto; display: inline-block; padding: 10px 16px; border-radius: 10px; background: var(--c); color: #fff; font-weight: 600; font-size: 15px; }
+  .cafe { --c: #b45309; } .salon { --c: #be185d; } .gym { --c: #1d4ed8; } .boutique { --c: #7c3aed; } .clinic { --c: #047857; }
+  .req { text-align: center; font-size: 14px; color: var(--muted); margin: 14px 0 0; }
+  section { margin-top: 56px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+  .box h3 { margin: 0 0 8px; font-size: 18px; }
+  .box p, .box li { color: var(--muted); margin: 0; }
+  ol, ul { padding-left: 20px; margin: 0; }
+  li + li { margin-top: 8px; }
+  code { font-family: Consolas, ui-monospace, monospace; font-size: 13px; background: var(--bg); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; word-break: break-all; }
+  .note { border-left: 4px solid #f59e0b; }
+  a { color: var(--brand); }
+  footer { margin-top: 56px; text-align: center; font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo">
+      <svg width="34" height="34" viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="110" fill="#0f766e"/><circle cx="256" cy="256" r="98" fill="none" stroke="#fff" stroke-width="44"/><polygon points="330,120 420,180 320,230" fill="#fff"/></svg>
+      Revisit
+    </div>
+    <h1>Billing that brings your regulars back</h1>
+    <p class="lead">Bill customers at the counter. Revisit notices when a regular stops coming and helps you send a friendly WhatsApp nudge — before you lose them.</p>
+  </header>
+
+  <h2 class="pick">What kind of business do you run?</h2>
+  <p class="pick">Choose yours. You only need this one download.</p>
+
+  <div class="grid">
+    <a class="biz cafe" href="https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Cafe-Setup.exe">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9Z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg>
+      <span class="who">I run a Café</span>
+      <span class="what">Quick tiles, table tokens, repeat last order</span>
+      <span class="dl">Download for Café</span>
+    </a>
+    <a class="biz salon" href="https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Salon-Setup.exe">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/></svg>
+      <span class="who">I run a Salon</span>
+      <span class="what">Staff per service, appointments, service packages</span>
+      <span class="dl">Download for Salon</span>
+    </a>
+    <a class="biz gym" href="https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Gym-Setup.exe">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7v10M18 7v10M3 9.5v5M21 9.5v5M6 12h12"/></svg>
+      <span class="who">I run a Gym</span>
+      <span class="what">Memberships, check-in desk, renewal reminders</span>
+      <span class="dl">Download for Gym</span>
+    </a>
+    <a class="biz boutique" href="https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Boutique-Setup.exe">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6a2 2 0 1 1 2 2c-1 0-2 .7-2 1.6v.4"/><path d="M12 10 3 16.5c-.8.6-.4 1.5.6 1.5h16.8c1 0 1.4-.9.6-1.5L12 10Z"/></svg>
+      <span class="who">I run a Boutique</span>
+      <span class="what">Sizes &amp; colours, stock, exchanges, alterations</span>
+      <span class="dl">Download for Boutique</span>
+    </a>
+    <a class="biz clinic" href="https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Clinic-Setup.exe">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>
+      <span class="who">I run a Clinic</span>
+      <span class="what">Patient visits and follow-up reminders</span>
+      <span class="dl">Download for Clinic</span>
+    </a>
+  </div>
+  <p class="req">Windows 10 or 11 (64-bit) · No admin rights needed · Works offline</p>
+
+  <section>
+    <div class="cols">
+      <div class="box">
+        <h3>How to install</h3>
+        <ol>
+          <li>Click your business above to download its installer.</li>
+          <li>Open the downloaded file.</li>
+          <li>If Windows shows <strong>“Windows protected your PC”</strong>, click <strong>More info</strong> → <strong>Run anyway</strong>. This appears because the app isn't code-signed yet. To be extra sure the file is genuine, see “Check your download”.</li>
+          <li>Follow the setup. It takes under 10 minutes: add what you sell, your bill details, and an owner PIN.</li>
+        </ol>
+      </div>
+      <div class="box">
+        <h3>Your data stays with you</h3>
+        <ul>
+          <li>Everything is saved only on your computer, encrypted.</li>
+          <li>No accounts, no tracking, no internet needed for billing.</li>
+          <li>During setup you get a <strong>Recovery Key</strong>. Print it and keep it safe — it's the only way to reset a forgotten PIN or move to a new computer.</li>
+        </ul>
+      </div>
+      <div class="box note">
+        <h3>Check your download (optional)</h3>
+        <p>To be sure the file is genuine, open PowerShell in your Downloads folder and run
+          <code>Get-FileHash .\Revisit-Salon-Setup.exe</code> (use your file's name). The result must match the line for that file in
+          <a href="https://github.com/Durgesh96733/revisit/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <a href="https://github.com/Durgesh96733/revisit/releases/latest">All downloads &amp; release notes</a> ·
+    <a href="https://github.com/Durgesh96733/revisit">Source code</a> ·
+    <a href="https://github.com/Durgesh96733/revisit/security/advisories/new">Report a security problem</a>
+  </footer>
+</main>
+</body>
+</html>

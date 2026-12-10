@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documentation placeholders"
+regexes = ['''<placeholder>''', '''OWNER/REPO''']

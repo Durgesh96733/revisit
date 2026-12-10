@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-complete-owner-setup"
+description = "Enables the complete_owner_setup command without any pre-configured scope."
+commands.allow = ["complete_owner_setup"]
+
+[[permission]]
+identifier = "deny-complete-owner-setup"
+description = "Denies the complete_owner_setup command without any pre-configured scope."
+commands.deny = ["complete_owner_setup"]

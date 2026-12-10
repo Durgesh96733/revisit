@@ -1,0 +1,95 @@
+name: Release
+
+# Runs only for version tags. Protect `v*` tags in repo settings
+# (Settings -> Tags -> rulesets) so only maintainers can trigger this.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.type }}
+    runs-on: windows-latest
+    env:
+      # Git's bundled Perl can't build OpenSSL; use Strawberry Perl.
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+    # No secrets in this job. Code signing and updater signing (Phase 6) run
+    # in the `release` environment only.
+    strategy:
+      fail-fast: true
+      matrix:
+        type: [cafe, salon, gym, boutique, clinic]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag must match app version
+        shell: pwsh
+        run: |
+          $v = (Get-Content apps/desktop/src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match version $v" }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run icons
+      - run: npm test
+      - run: npm run check:security-config
+      - run: cargo test --workspace --locked
+        env:
+          REVISIT_BUSINESS_TYPE: ${{ matrix.type }}
+      - name: Build NSIS installer
+        working-directory: apps/desktop
+        env:
+          REVISIT_BUSINESS_TYPE: ${{ matrix.type }}
+        run: npx tauri build --ci --bundles nsis --config src-tauri/tauri.${{ matrix.type }}.conf.json
+      - name: Name installer
+        shell: pwsh
+        run: |
+          $type = (Get-Culture).TextInfo.ToTitleCase("${{ matrix.type }}")
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          $exe = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $exe "out/Revisit-$type-Setup-$ver.exe"
+          # Un-versioned copy so README links to /releases/latest/download/ never break.
+          Copy-Item $exe "out/Revisit-$type-Setup.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ matrix.type }}
+          path: out/*.exe
+          retention-days: 3
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write # create the GitHub release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
+          path: dist
+          merge-multiple: true
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/revisit-sbom.spdx.json
+          upload-artifact: false
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum *.exe revisit-sbom.spdx.json > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true

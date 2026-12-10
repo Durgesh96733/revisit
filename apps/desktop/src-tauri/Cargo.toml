@@ -1,0 +1,23 @@
+[package]
+name = "revisit-desktop"
+version = "0.1.0"
+description = "Revisit: billing and customer retention for local businesses"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "revisit_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = "2.6.3"
+
+[dependencies]
+revisit-core = { path = "../../../crates/revisit-core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = "2.11.6"
+tauri-plugin-single-instance = "2.4.5"
+zeroize = "1.9.2"

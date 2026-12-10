@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-idle-timeout"
+description = "Enables the set_idle_timeout command without any pre-configured scope."
+commands.allow = ["set_idle_timeout"]
+
+[[permission]]
+identifier = "deny-set-idle-timeout"
+description = "Denies the set_idle_timeout command without any pre-configured scope."
+commands.deny = ["set_idle_timeout"]

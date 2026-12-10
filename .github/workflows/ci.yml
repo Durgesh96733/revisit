@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: read-only token for every job. No secrets are used in CI.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  js:
+    name: TypeScript (lint, typecheck, tests, CSP)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run check:profiles
+      - run: npm run check:security-config
+      - run: npm run build -w apps/desktop
+      - name: CSP blocks inline script in a real browser
+        run: npm run test:csp
+      - run: npm audit --audit-level=high
+
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System libraries for the Linux webview (dev/CI only)
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run icons
+      - name: Placeholder frontend (Rust checks don't need the real UI)
+        run: mkdir -p apps/desktop/dist && echo '<!doctype html><title>ci</title>' > apps/desktop/dist/index.html
+      - run: cargo fmt --all --check
+      - name: Clippy (every business type)
+        run: |
+          for t in cafe salon gym boutique clinic; do
+            REVISIT_BUSINESS_TYPE=$t cargo clippy --workspace --all-targets --locked -- -D warnings
+          done
+      - run: cargo test --workspace --locked
+        env:
+          REVISIT_BUSINESS_TYPE: salon
+
+  rust-windows:
+    name: Rust core on Windows (SQLCipher + DPAPI)
+    runs-on: windows-latest
+    env:
+      # Git's bundled Perl can't build OpenSSL; use Strawberry Perl.
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test -p revisit-core --locked
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-audit
+      # Fails on any known vulnerability or yanked crate (unmaintained = warning only).
+      - run: cargo audit --deny yanked
+
+  installers:
+    name: Installer (${{ matrix.type }})
+    needs: [js, rust]
+    runs-on: windows-latest
+    env:
+      # Git's bundled Perl can't build OpenSSL; use Strawberry Perl.
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+    strategy:
+      fail-fast: false
+      matrix:
+        type: [cafe, salon, gym, boutique, clinic]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.type }}
+      - run: npm ci --ignore-scripts
+      - run: npm run icons
+      - name: Build NSIS installer
+        working-directory: apps/desktop
+        env:
+          REVISIT_BUSINESS_TYPE: ${{ matrix.type }}
+        run: npx tauri build --ci --bundles nsis --config src-tauri/tauri.${{ matrix.type }}.conf.json
+      - name: Name installer
+        shell: pwsh
+        run: |
+          $type = (Get-Culture).TextInfo.ToTitleCase("${{ matrix.type }}")
+          $exe = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $exe "out/Revisit-$type-Setup-ci.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ matrix.type }}
+          path: out/*.exe
+          retention-days: 7

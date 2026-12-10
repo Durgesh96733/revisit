@@ -1,0 +1,18 @@
+{
+  "productName": "Revisit Clinic",
+  "identifier": "in.revisit.clinic",
+  "mainBinaryName": "revisit-clinic",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Revisit Clinic",
+        "width": 1280,
+        "height": 760,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "center": true
+      }
+    ]
+  }
+}

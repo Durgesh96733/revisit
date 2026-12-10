@@ -1,0 +1,115 @@
+{
+  "$schema": "./profile.schema.json",
+  "schemaVersion": 1,
+  "id": "salon",
+  "displayName": "Salon",
+  "productName": "Revisit Salon",
+  "accentColor": "#BE185D",
+  "terminology": {
+    "customer": "Client",
+    "customers": "Clients",
+    "item": "Service",
+    "items": "Services",
+    "catalogHeadline": "What services do you offer?"
+  },
+  "modules": [
+    "staffServed",
+    "appointments",
+    "servicePackages"
+  ],
+  "retention": {
+    "regularWindowDays": 120,
+    "regularMinVisits": 3,
+    "overdueDays": 45,
+    "minGapFloorDays": 14,
+    "useFollowUpDate": false
+  },
+  "winbackOffer": {
+    "text": "15% off your next service",
+    "kind": "percent",
+    "valueBp": 1500,
+    "maxPaise": 30000,
+    "validityDays": 14
+  },
+  "loyalty": {
+    "enabled": true,
+    "milestones": [
+      {
+        "visit": 5,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 500,
+          "maxPaise": 10000
+        }
+      },
+      {
+        "visit": 10,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 1000,
+          "maxPaise": 20000
+        }
+      },
+      {
+        "visit": 25,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 1500,
+          "maxPaise": 40000
+        }
+      }
+    ],
+    "everyN": null
+  },
+  "defaultGstRateBp": 1800,
+  "catalogTemplates": [
+    {
+      "name": "Haircut - Men",
+      "type": "service",
+      "pricePaise": 25000,
+      "category": "Hair",
+      "gstRateBp": 1800,
+      "durationMin": 30
+    },
+    {
+      "name": "Haircut - Women",
+      "type": "service",
+      "pricePaise": 50000,
+      "category": "Hair",
+      "gstRateBp": 1800,
+      "durationMin": 45
+    },
+    {
+      "name": "Beard Trim",
+      "type": "service",
+      "pricePaise": 15000,
+      "category": "Grooming",
+      "gstRateBp": 1800,
+      "durationMin": 15
+    },
+    {
+      "name": "Hair Colour",
+      "type": "service",
+      "pricePaise": 150000,
+      "category": "Hair",
+      "gstRateBp": 1800,
+      "durationMin": 90
+    },
+    {
+      "name": "Facial",
+      "type": "service",
+      "pricePaise": 120000,
+      "category": "Skin",
+      "gstRateBp": 1800,
+      "durationMin": 60
+    },
+    {
+      "name": "Head Massage",
+      "type": "service",
+      "pricePaise": 30000,
+      "category": "Grooming",
+      "gstRateBp": 1800,
+      "durationMin": 20
+    }
+  ]
+}

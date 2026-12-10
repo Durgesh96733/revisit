@@ -1,0 +1,6 @@
+# Store and check out text files with LF everywhere (also on Windows), so
+# migration checksums and embedded files are identical on every build.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary

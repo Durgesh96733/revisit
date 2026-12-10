@@ -1,0 +1,315 @@
+//! Tauri shell. Commands are thin wrappers: every rule (roles, lockout,
+//! audit) lives in `revisit_core::Core`. Commands that hash PINs run on a
+//! blocking thread so the window never freezes.
+
+mod keys;
+
+use revisit_core::app::{AppStatus, LoginResult, OwnerSetupChallenge, SessionInfo, UserSummary};
+use revisit_core::audit::AuditReport;
+use revisit_core::{AppError, AppResult, BusinessType, Core, Role};
+use serde::Serialize;
+use std::sync::Arc;
+use tauri::{Manager, Url};
+
+/// Business type baked in at build time (see build.rs).
+pub const BUSINESS_TYPE: &str = env!("REVISIT_BUSINESS_TYPE");
+const PROFILE_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../profiles/",
+    env!("REVISIT_BUSINESS_TYPE"),
+    ".json"
+));
+
+// Hard caps on IPC string inputs, before any hashing or DB work.
+const MAX_SECRET: usize = 256;
+const MAX_NAME: usize = 200;
+const MAX_RECOVERY: usize = 100;
+
+fn cap(s: &str, max: usize) -> AppResult<()> {
+    if s.len() > max {
+        Err(AppError::validation("That input is too long."))
+    } else {
+        Ok(())
+    }
+}
+
+struct AppCore {
+    core: Option<Arc<Core>>,
+    open_error: Option<(&'static str, String)>,
+}
+
+impl AppCore {
+    fn get(&self) -> AppResult<Arc<Core>> {
+        self.core
+            .clone()
+            .ok_or_else(|| AppError::Internal("core not open".into()))
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    state: &AppCore,
+    f: impl FnOnce(&Core) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    let core = state.get()?;
+    tauri::async_runtime::spawn_blocking(move || f(&core))
+        .await
+        .map_err(|_| AppError::Internal("task failed".into()))?
+}
+
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+enum StatusOut {
+    Ready(AppStatus),
+    Fatal { code: &'static str, message: String },
+}
+
+// ---------------------------------------------------------------- commands
+
+#[tauri::command]
+fn app_status(state: tauri::State<'_, AppCore>) -> StatusOut {
+    match (&state.core, &state.open_error) {
+        (Some(c), _) => match c.status() {
+            Ok(s) => StatusOut::Ready(s),
+            Err(e) => StatusOut::Fatal {
+                code: e.code(),
+                message: e.to_string(),
+            },
+        },
+        (None, Some((code, message))) => StatusOut::Fatal {
+            code,
+            message: message.clone(),
+        },
+        (None, None) => StatusOut::Fatal {
+            code: "internal",
+            message: "Not started.".into(),
+        },
+    }
+}
+
+#[tauri::command]
+fn business_profile() -> serde_json::Value {
+    serde_json::from_str(PROFILE_JSON).expect("profile JSON is validated in CI")
+}
+
+#[tauri::command]
+fn login_users(state: tauri::State<'_, AppCore>) -> AppResult<Vec<UserSummary>> {
+    state.get()?.login_users()
+}
+
+#[tauri::command]
+async fn begin_owner_setup(
+    state: tauri::State<'_, AppCore>,
+    name: String,
+    secret: String,
+) -> AppResult<OwnerSetupChallenge> {
+    cap(&name, MAX_NAME)?;
+    cap(&secret, MAX_SECRET)?;
+    blocking(&state, move |c| c.begin_owner_setup(&name, &secret)).await
+}
+
+#[tauri::command]
+async fn complete_owner_setup(
+    state: tauri::State<'_, AppCore>,
+    group: String,
+) -> AppResult<SessionInfo> {
+    cap(&group, 32)?;
+    blocking(&state, move |c| c.complete_owner_setup(&group)).await
+}
+
+#[tauri::command]
+fn cancel_owner_setup(state: tauri::State<'_, AppCore>) -> AppResult<()> {
+    state.get()?.cancel_owner_setup();
+    Ok(())
+}
+
+#[tauri::command]
+async fn login(
+    state: tauri::State<'_, AppCore>,
+    user_id: i64,
+    secret: String,
+) -> AppResult<LoginResult> {
+    cap(&secret, MAX_SECRET)?;
+    blocking(&state, move |c| c.login(user_id, &secret)).await
+}
+
+#[tauri::command]
+fn logout(state: tauri::State<'_, AppCore>) -> AppResult<()> {
+    state.get()?.logout();
+    Ok(())
+}
+
+#[tauri::command]
+fn heartbeat(state: tauri::State<'_, AppCore>) -> AppResult<bool> {
+    Ok(state.get()?.heartbeat())
+}
+
+#[tauri::command]
+async fn reauth(state: tauri::State<'_, AppCore>, secret: String) -> AppResult<()> {
+    cap(&secret, MAX_SECRET)?;
+    blocking(&state, move |c| c.reauth(&secret)).await
+}
+
+#[tauri::command]
+async fn reset_owner_secret(
+    state: tauri::State<'_, AppCore>,
+    recovery_key: String,
+    new_secret: String,
+) -> AppResult<()> {
+    cap(&recovery_key, MAX_RECOVERY)?;
+    cap(&new_secret, MAX_SECRET)?;
+    blocking(&state, move |c| {
+        c.reset_owner_secret(&recovery_key, &new_secret)
+    })
+    .await
+}
+
+#[tauri::command]
+fn list_users(state: tauri::State<'_, AppCore>) -> AppResult<Vec<UserSummary>> {
+    state.get()?.list_users()
+}
+
+#[tauri::command]
+async fn create_user(
+    state: tauri::State<'_, AppCore>,
+    name: String,
+    role: Role,
+    secret: String,
+) -> AppResult<UserSummary> {
+    cap(&name, MAX_NAME)?;
+    cap(&secret, MAX_SECRET)?;
+    blocking(&state, move |c| c.create_user(&name, role, &secret)).await
+}
+
+#[tauri::command]
+fn set_user_active(state: tauri::State<'_, AppCore>, user_id: i64, active: bool) -> AppResult<()> {
+    state.get()?.set_user_active(user_id, active)
+}
+
+#[tauri::command]
+fn set_idle_timeout(state: tauri::State<'_, AppCore>, secs: u64) -> AppResult<()> {
+    state.get()?.set_idle_timeout(secs)
+}
+
+#[tauri::command]
+async fn verify_audit_log(state: tauri::State<'_, AppCore>) -> AppResult<AuditReport> {
+    blocking(&state, |c| c.verify_audit_log()).await
+}
+
+// ---------------------------------------------------------------- navigation guard
+
+/// The webview may only ever show the bundled app. External links (WhatsApp,
+/// tel:) are opened later through a dedicated, validated Rust command.
+fn is_app_url(url: &Url) -> bool {
+    match (url.scheme(), url.host_str()) {
+        ("tauri", Some("localhost")) => true,
+        ("http" | "https", Some("tauri.localhost")) => true,
+        #[cfg(debug_assertions)]
+        ("http", Some("localhost")) => url.port() == Some(1420),
+        _ => false,
+    }
+}
+
+fn open_core(app: &tauri::App) -> AppCore {
+    let business = BusinessType::parse(BUSINESS_TYPE).expect("checked in build.rs");
+    let result = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| AppError::Internal("no data dir".into()))
+        .and_then(|dir| {
+            std::fs::create_dir_all(&dir)?;
+            let keys = keys::key_store(&dir);
+            Core::open(&dir, keys.as_ref(), business)
+        });
+    match result {
+        Ok(core) => AppCore {
+            core: Some(Arc::new(core)),
+            open_error: None,
+        },
+        Err(e) => AppCore {
+            core: None,
+            open_error: Some((e.code(), e.to_string())),
+        },
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // Must be first: a second launch focuses the existing window instead
+        // of opening the database twice.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("nav-guard")
+                .on_navigation(|_webview, url| is_app_url(url))
+                .build(),
+        )
+        .setup(|app| {
+            let state = open_core(app);
+            app.manage(state);
+            if let Some(w) = app.get_webview_window("main") {
+                let profile: serde_json::Value = serde_json::from_str(PROFILE_JSON)?;
+                if let Some(name) = profile["productName"].as_str() {
+                    let _ = w.set_title(name);
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_status,
+            business_profile,
+            login_users,
+            begin_owner_setup,
+            complete_owner_setup,
+            cancel_owner_setup,
+            login,
+            logout,
+            heartbeat,
+            reauth,
+            reset_owner_secret,
+            list_users,
+            create_user,
+            set_user_active,
+            set_idle_timeout,
+            verify_audit_log,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Revisit");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_guard_blocks_external_sites() {
+        for ok in [
+            "tauri://localhost/",
+            "http://tauri.localhost/index.html",
+            "https://tauri.localhost/",
+        ] {
+            assert!(is_app_url(&Url::parse(ok).unwrap()), "{ok}");
+        }
+        for bad in [
+            "https://evil.example/",
+            "https://wa.me/919999999999",
+            "file:///C:/Windows/System32/",
+            "http://tauri.localhost.evil.example/",
+            "javascript:alert(1)",
+            "http://localhost:8080/",
+        ] {
+            assert!(!is_app_url(&Url::parse(bad).unwrap()), "{bad}");
+        }
+    }
+
+    #[test]
+    fn embedded_profile_matches_business_type() {
+        let p = business_profile();
+        assert_eq!(p["id"], BUSINESS_TYPE);
+    }
+}
