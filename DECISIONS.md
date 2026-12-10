@@ -370,3 +370,86 @@ the bills list and nothing else from reports.
 bills and consent history — Phase 6); lock on Windows lock/sleep moves to
 Phase 6 with the other Windows-only integration (idle auto-lock still
 covers an unattended counter).
+
+## Phase 5b — GST module
+
+**D82. GST status lives in "registrations" with an effective date**, each
+with its own bill-number prefix. Billing, receipts and returns look up the
+registration in force on the bill's date (or the one a bill was issued
+under). The setup details stay as entered; the registration in force is laid
+over them. Bills from before this phase are matched to a registration by
+their prefix.
+
+**D83. A change of status or GSTIN starts today or later** (never before the
+last bill), within 90 days, needs a prefix never used before (not CN), and
+can be withdrawn only before it starts. Changing only the name or address
+is not offered on its own (it would start a new series for no tax reason);
+those come with the next status/GSTIN change.
+
+**D84. Place of supply:** a business buyer's GSTIN state, otherwise the
+business's own state (counter sales). Only the owner can change it, with a
+reason, logged. Tax type follows in the backend.
+
+**D85. B2B bills** may be walk-in (no phone number). The buyer's details
+are kept on the customer's profile when there is one, and cleared when the
+customer is erased; the copy on the bill stays as a tax record.
+
+**D86. HSN/SAC rule:** digits only, 4/6/8 long; SAC (services, "99…") always
+6; 6+ digits when the owner ticks "turnover above ₹5 crore". The Catalog uses
+the same rule so a saved code never blocks a bill. Suggested codes per
+business type are hints only (no rates suggested — those change); the owner
+confirms with their accountant.
+
+**D87. GST bills are refused for items without a valid code** (spec). For
+bills made before this rule, the GSTR-1 HSN summary uses the item's current
+Catalog code and shows a warning; without one it's an error that names the
+item to fix. "Cancel and re-bill" is never suggested (the original stays in
+the return).
+
+**D88. GSTR-1 JSON format** follows the GST offline tool **version GST3.2.2**
+layout, checked **2026-12-10**: `b2b`, `b2cl`, `b2cs`, `cdnr`, `cdnur`,
+`nil`, `hsn` split into `hsn_b2b`/`hsn_b2c` (Table 12 phase 3, from the May
+2025 return period), `doc_issue`. GSTN publishes no official JSON schema; the
+bundled `config/gstr1.schema.json` follows the offline tool format and a
+community reverse-engineered specification, and every export is tested
+against it. **Re-check against the current offline tool before each
+release.** Thresholds are in `config/gst.json`: B2CL limit ₹1,00,000
+(Notification 12/2024-CT, from 1 Aug 2024), HSN digits 4/6, e-invoicing above
+₹5 crore AATO; rates from GST 2.0 (22 Sep 2025).
+
+**D89. Return classification:** buyer GSTIN → B2B; else inter-state and the
+bill total above the B2CL limit → B2CL; else B2CS. Credit notes follow their
+original bill: B2B → CDNR, B2CL → CDNUR (B2CL), B2CS → netted into B2CS.
+0% lines go to Table 8: SAC codes as exempt, goods as nil-rated (no non-GST
+supplies). Cancellation is always by credit note, so Table 13 shows 0
+cancelled. HSN units: services NA/qty 0; goods NOS (counted items only in
+v1). Cess is always 0.
+
+**D90. Money in returns:** integer paise throughout; turned into a decimal
+number only when written into JSON/Excel. A test checks that every section
+added up equals the sales register to the paisa, and that the HSN summary
+matches.
+
+**D91. Who can do what:** managers can view the GST summary and checks;
+saving GST files, the accountant pack, marking a period filed and changing
+tax settings are owner-only with a fresh PIN. Exports are refused while
+there are errors (warnings don't block).
+
+**D92. Filed periods** can be marked only after they end and never undone.
+A database trigger refuses bills dated inside one. Refunds always get
+today's date, so they land in the current period.
+
+**D93. Export integrity:** each export stores a hash of the period's bills
+(ids + chain hashes). A later mismatch is a warning ("export again") while
+the period is open — e.g. it was exported before month end — and an error if
+the period is filed.
+
+**D94. Accountant pack password** uses AES-256 ZIP (opens in 7-Zip/WinRAR,
+not Windows' built-in ZIP — the screen says so). Optional, 8–64 characters.
+
+**D95. E-invoicing (IRN/QR)** isn't supported in v1; Settings → Tax says when
+it applies. Buyer/seller/line data are stored structured so it can be added.
+
+**D96. GST menu** shows while the business is GST-registered today. Returns
+for earlier registered periods after de-registering will be reachable from
+Reports in Phase 6.

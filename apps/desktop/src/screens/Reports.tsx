@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatPaise } from "@revisit/core";
+import { formatPaise, formatRateBp } from "@revisit/core";
 import { api, errorMessage, type Dashboard, type Membership, type ReportKind, type ReportTable, type Role } from "../api";
 import { t } from "../i18n";
 import { useReauth } from "../components/Reauth";
@@ -16,7 +16,7 @@ function monthStart(iso: string) {
 
 export function ReportTableView({ table }: { table: ReportTable }) {
   const fmt = (v: string | number | null, kind: string) =>
-    v === null ? "" : kind === "money" ? formatPaise(Number(v))
+    v === null ? "" : kind === "money" ? formatPaise(Number(v)) : kind === "rate" ? formatRateBp(Number(v))
       : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split("-").reverse().join("/") : String(v);
   return (
     <div className="overflow-x-auto">

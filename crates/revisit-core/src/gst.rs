@@ -11,6 +11,134 @@ pub struct GstConfig {
     pub source: String,
     pub current_rates_bp: Vec<i64>,
     pub legacy_rates_bp: Vec<i64>,
+    /// Inter-state bills to unregistered buyers above this go to B2CL.
+    pub b2cl_limit_paise: i64,
+    /// B2B bills at or above this remind the owner to check the GSTIN.
+    pub b2b_check_warning_paise: i64,
+    pub hsn_min_digits_small: usize,
+    pub hsn_min_digits_large: usize,
+    pub large_turnover_label: String,
+    pub einvoice_turnover_label: String,
+    pub gstr1_json_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HsnSuggestion {
+    pub code: String,
+    pub desc: String,
+}
+
+/// Common HSN/SAC codes for a business type (editable choice, never forced).
+pub fn hsn_suggestions(business: &str) -> Vec<HsnSuggestion> {
+    static ALL: OnceLock<serde_json::Value> = OnceLock::new();
+    let v = ALL.get_or_init(|| {
+        serde_json::from_str(include_str!("../config/hsn_suggestions.json"))
+            .expect("config/hsn_suggestions.json is valid (tested)")
+    });
+    serde_json::from_value(v.get(business).cloned().unwrap_or_default()).unwrap_or_default()
+}
+
+/// Is this a services (SAC) code? SAC codes start with 99.
+pub fn is_sac(code: &str) -> bool {
+    code.starts_with("99")
+}
+
+/// Check an HSN/SAC code for a GST bill: digits only, 4/6/8 long, at least
+/// `min_digits`; SAC codes are always 6 digits.
+pub fn check_hsn(code: &str, min_digits: usize) -> Result<(), String> {
+    let c = code.trim();
+    if c.is_empty() {
+        return Err("no HSN/SAC code".into());
+    }
+    if !c.bytes().all(|b| b.is_ascii_digit()) || ![4, 6, 8].contains(&c.len()) {
+        return Err("the HSN/SAC code should be 4, 6 or 8 digits".into());
+    }
+    if is_sac(c) && c.len() != 6 {
+        return Err("service (SAC) codes are 6 digits, starting with 99".into());
+    }
+    if c.len() < min_digits {
+        return Err(format!(
+            "the HSN/SAC code needs at least {min_digits} digits"
+        ));
+    }
+    Ok(())
+}
+
+/// Indian number words for the "amount in words" line on tax invoices.
+pub fn rupees_in_words(paise: i64) -> String {
+    const ONES: [&str; 20] = [
+        "Zero",
+        "One",
+        "Two",
+        "Three",
+        "Four",
+        "Five",
+        "Six",
+        "Seven",
+        "Eight",
+        "Nine",
+        "Ten",
+        "Eleven",
+        "Twelve",
+        "Thirteen",
+        "Fourteen",
+        "Fifteen",
+        "Sixteen",
+        "Seventeen",
+        "Eighteen",
+        "Nineteen",
+    ];
+    const TENS: [&str; 10] = [
+        "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety",
+    ];
+    fn two(n: i64) -> String {
+        let n = n as usize;
+        if n < 20 {
+            ONES[n].to_string()
+        } else if n.is_multiple_of(10) {
+            TENS[n / 10].to_string()
+        } else {
+            format!("{} {}", TENS[n / 10], ONES[n % 10])
+        }
+    }
+    fn three(n: i64) -> String {
+        let (h, r) = (n / 100, n % 100);
+        match (h, r) {
+            (0, r) => two(r),
+            (h, 0) => format!("{} Hundred", ONES[h as usize]),
+            (h, r) => format!("{} Hundred {}", ONES[h as usize], two(r)),
+        }
+    }
+    fn words(mut n: i64) -> String {
+        if n == 0 {
+            return "Zero".into();
+        }
+        let mut parts = Vec::new();
+        let crore = n / 10_000_000;
+        n %= 10_000_000;
+        if crore > 0 {
+            parts.push(format!("{} Crore", words(crore)));
+        }
+        for (div, name) in [(100_000, "Lakh"), (1_000, "Thousand")] {
+            let q = n / div;
+            n %= div;
+            if q > 0 {
+                parts.push(format!("{} {name}", two(q)));
+            }
+        }
+        if n > 0 {
+            parts.push(three(n));
+        }
+        parts.join(" ")
+    }
+    let neg = paise < 0;
+    let p = paise.unsigned_abs() as i64;
+    let mut s = format!("Rupees {}", words(p / 100));
+    if p % 100 > 0 {
+        s.push_str(&format!(" and {} Paise", two(p % 100)));
+    }
+    s.push_str(" Only");
+    if neg { format!("Minus {s}") } else { s }
 }
 
 pub fn config() -> &'static GstConfig {
@@ -165,6 +293,42 @@ mod tests {
         let c = config();
         assert!(c.current_rates_bp.contains(&500) && c.current_rates_bp.contains(&1800));
         assert!(!c.current_rates_bp.contains(&1200));
+    }
+
+    #[test]
+    fn amounts_in_words_use_lakh_and_crore() {
+        assert_eq!(rupees_in_words(0), "Rupees Zero Only");
+        assert_eq!(
+            rupees_in_words(52_350),
+            "Rupees Five Hundred Twenty Three and Fifty Paise Only"
+        );
+        assert_eq!(
+            rupees_in_words(11_800_000),
+            "Rupees One Lakh Eighteen Thousand Only"
+        );
+        assert_eq!(
+            rupees_in_words(1_234_567_805),
+            "Rupees One Crore Twenty Three Lakh Forty Five Thousand Six Hundred Seventy Eight and Five Paise Only"
+        );
+        assert_eq!(rupees_in_words(-1_000), "Minus Rupees Ten Only");
+    }
+
+    #[test]
+    fn hsn_rules_and_suggestions() {
+        assert!(check_hsn("999721", 4).is_ok());
+        assert!(check_hsn("6204", 4).is_ok());
+        assert!(check_hsn("6204", 6).is_err());
+        assert!(check_hsn("9997", 4).is_err()); // SAC must be 6 digits
+        assert!(check_hsn("62a4", 4).is_err());
+        assert!(check_hsn("", 4).is_err());
+        assert!(check_hsn("62041", 4).is_err());
+        for b in ["cafe", "salon", "gym", "boutique", "clinic"] {
+            let s = hsn_suggestions(b);
+            assert!(!s.is_empty(), "{b}");
+            for x in s {
+                assert!(check_hsn(&x.code, 4).is_ok(), "{b} {}", x.code);
+            }
+        }
     }
 
     #[test]

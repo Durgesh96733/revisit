@@ -94,6 +94,15 @@
     "allow-dashboard",
     "allow-report",
     "allow-report-export",
-    "allow-my-day"
+    "allow-my-day",
+    "allow-tax-overview",
+    "allow-tax-change",
+    "allow-tax-withdraw",
+    "allow-tax-settings-update",
+    "allow-gst-items-missing-hsn",
+    "allow-hsn-suggestions",
+    "allow-gst-summary",
+    "allow-gst-export",
+    "allow-gst-mark-filed"
   ]
 }

@@ -110,6 +110,16 @@ pub struct CustomerSummary {
     pub total_spend_paise: Option<i64>,
     pub birthday_this_week: bool,
     pub top_ten: bool,
+    /// Business customer's GST details from their last GST bill.
+    pub gst: Option<CustomerGst>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomerGst {
+    pub gstin: String,
+    pub name: String,
+    pub address: String,
 }
 
 /// New customers a staff member can add per day (anti offer-farming).
@@ -203,7 +213,16 @@ pub fn median_gap(dates: &[Ymd]) -> Option<i64> {
     })
 }
 
-type SummaryRow = (String, String, bool, Option<u32>, Option<u32>);
+type SummaryRow = (
+    String,
+    String,
+    bool,
+    Option<u32>,
+    Option<u32>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 
 pub fn summary(
     conn: &Connection,
@@ -213,13 +232,25 @@ pub fn summary(
 ) -> AppResult<Option<CustomerSummary>> {
     let row: Option<SummaryRow> = conn
         .query_row(
-            "SELECT name, phone_e164, marketing_consent = 1 AND opted_out_at IS NULL, dob_day, dob_month
+            "SELECT name, phone_e164, marketing_consent = 1 AND opted_out_at IS NULL, dob_day, dob_month,
+                    gstin, gst_name, gst_address
              FROM customers WHERE id = ?1 AND erased_at IS NULL",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((name, phone, consent, dob_d, dob_m)) = row else {
+    let Some((name, phone, consent, dob_d, dob_m, gstin, gst_name, gst_address)) = row else {
         return Ok(None);
     };
     let today_s = today.iso();
@@ -286,6 +317,14 @@ pub fn summary(
         total_spend_paise: show_spend.then_some(spend),
         birthday_this_week,
         top_ten: spend > 0 && rank < 10 && paying >= TOP_TEN_MIN_CUSTOMERS,
+        gst: match (gstin, gst_name) {
+            (Some(gstin), Some(name)) => Some(CustomerGst {
+                gstin,
+                name,
+                address: gst_address.unwrap_or_default(),
+            }),
+            _ => None,
+        },
     }))
 }
 

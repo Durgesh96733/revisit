@@ -1,7 +1,15 @@
 {
   "version": "2025-09-22",
   "checked_on": "2026-12-10",
-  "source": "GST 2.0 (56th GST Council). Re-verify against official notifications before each release (Phase 5b).",
+  "source": "Rates: GST 2.0 (56th GST Council, effective 22 Sep 2025). B2CL limit: Notification 12/2024-Central Tax (from 1 Aug 2024). HSN digits: Notification 78/2020-Central Tax; Table 12 split into B2B/B2C from the May 2025 return period. E-invoicing: AATO above Rs 5 crore. Re-verify against official notifications and the GST offline tool before each release.",
   "current_rates_bp": [0, 25, 300, 500, 1800, 4000],
-  "legacy_rates_bp": [1200, 2800]
+  "legacy_rates_bp": [1200, 2800],
+  "b2cl_limit_paise": 10000000,
+  "b2b_check_warning_paise": 5000000,
+  "hsn_min_digits_small": 4,
+  "hsn_min_digits_large": 6,
+  "large_turnover_label": "above ₹5 crore a year",
+  "einvoice_turnover_label": "above ₹5 crore a year",
+  "gstr1_json_version": "GST3.2.2",
+  "gstr1_schema": "config/gstr1.schema.json (reverse-engineered from the GST offline tool format; GSTN publishes no official schema)"
 }

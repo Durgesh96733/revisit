@@ -1,0 +1,125 @@
+{
+  "note": "Common codes to help you pick. Check the right code and rate for your items with your accountant.",
+  "cafe": [
+    {
+      "code": "996331",
+      "desc": "Restaurant / café service (food and drinks served)"
+    },
+    {
+      "code": "0901",
+      "desc": "Coffee (beans, powder)"
+    },
+    {
+      "code": "0902",
+      "desc": "Tea (leaves)"
+    },
+    {
+      "code": "1905",
+      "desc": "Bread, cakes, biscuits, bakery items"
+    },
+    {
+      "code": "2105",
+      "desc": "Ice cream"
+    },
+    {
+      "code": "2106",
+      "desc": "Packaged food preparations"
+    },
+    {
+      "code": "2202",
+      "desc": "Packaged soft drinks, juices, water"
+    }
+  ],
+  "salon": [
+    {
+      "code": "999721",
+      "desc": "Haircut, hairdressing and barber services"
+    },
+    {
+      "code": "999722",
+      "desc": "Facial, make-up, manicure, pedicure"
+    },
+    {
+      "code": "999729",
+      "desc": "Other beauty and grooming services"
+    },
+    {
+      "code": "3304",
+      "desc": "Beauty and make-up products"
+    },
+    {
+      "code": "3305",
+      "desc": "Hair care products (shampoo, oil, colour)"
+    }
+  ],
+  "gym": [
+    {
+      "code": "999723",
+      "desc": "Gym, fitness centre and health club services"
+    },
+    {
+      "code": "2106",
+      "desc": "Protein supplements and nutrition products"
+    }
+  ],
+  "boutique": [
+    {
+      "code": "6104",
+      "desc": "Women's suits, dresses, skirts (knitted)"
+    },
+    {
+      "code": "6204",
+      "desc": "Women's suits, dresses, skirts (not knitted)"
+    },
+    {
+      "code": "6206",
+      "desc": "Women's blouses and shirts"
+    },
+    {
+      "code": "6109",
+      "desc": "T-shirts and vests"
+    },
+    {
+      "code": "6203",
+      "desc": "Men's suits, jackets, trousers"
+    },
+    {
+      "code": "6205",
+      "desc": "Men's shirts"
+    },
+    {
+      "code": "6211",
+      "desc": "Track suits and other garments"
+    },
+    {
+      "code": "6214",
+      "desc": "Shawls, scarves, dupattas"
+    },
+    {
+      "code": "5208",
+      "desc": "Cotton fabric"
+    }
+  ],
+  "clinic": [
+    {
+      "code": "999312",
+      "desc": "Doctor consultation, medical and dental services"
+    },
+    {
+      "code": "999314",
+      "desc": "Nursing and physiotherapy"
+    },
+    {
+      "code": "999316",
+      "desc": "Lab tests and diagnostic imaging"
+    },
+    {
+      "code": "999319",
+      "desc": "Other health services"
+    },
+    {
+      "code": "3004",
+      "desc": "Medicines"
+    }
+  ]
+}

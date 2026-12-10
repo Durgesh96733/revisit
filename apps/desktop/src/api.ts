@@ -91,7 +91,16 @@ export interface GstMeta {
 export type Discount = { kind: "none" } | { kind: "percent"; value: number } | { kind: "flat"; value: number };
 export interface BillLineInput { itemId: number; variant: string | null; qty: number; discount: Discount; staffId: number | null; useMembership: number | null }
 export interface BillExtras { tableToken: string | null; followUpOn: string | null; alterationDue: string | null }
-export interface BillDraft { customerId: number | null; lines: BillLineInput[]; applyMilestone: number | null; offerCode: string | null; extras: BillExtras }
+export interface GstBuyerInput { gstin: string; name: string; address: string }
+export interface PosOverride { code: string; reason: string }
+export interface BillDraft {
+  customerId: number | null; lines: BillLineInput[]; applyMilestone: number | null; offerCode: string | null; extras: BillExtras;
+  buyer?: GstBuyerInput | null; placeOfSupply?: PosOverride | null;
+}
+export interface GstPreview {
+  posCode: string; posName: string; interState: boolean; posChanged: boolean;
+  buyerStateName: string | null; checkGstinWarning: boolean;
+}
 export interface Membership {
   id: number; customerId: number; customerName: string; name: string; coversItemId: number | null;
   startOn: string; endOn: string; sessionsTotal: number | null; sessionsLeft: number | null;
@@ -127,6 +136,7 @@ export interface BillPreview {
   memberships: Membership[];
   needsApproval: boolean;
   discountCapBp: number | null;
+  gst: GstPreview | null;
 }
 export interface SavedBill { id: number; number: string; totalPaise: number }
 export interface CustomerInput {
@@ -140,6 +150,7 @@ export interface CustomerSummary {
   pastVisits: number; visitNumber: number; visitedToday: boolean;
   lastVisit: string | null; daysSinceLastVisit: number | null; usualGapDays: number | null;
   totalSpendPaise: number | null; birthdayThisWeek: boolean; topTen: boolean;
+  gst: { gstin: string; name: string; address: string } | null;
 }
 export interface BillListItem {
   id: number; number: string; docType: string; createdAt: number; time: string;
@@ -158,10 +169,42 @@ export interface BillDetail {
   cgstPaise: number; sgstPaise: number; igstPaise: number; roundoffPaise: number; totalPaise: number;
   pricesIncludeTax: boolean; cancelsNumber: string | null; cancelledByNumber: string | null; cancelReason: string | null;
   offerLabel: string | null; offerPaise: number; extras: BillExtras;
+  cancelsDate: string | null; interState: boolean;
+  gst: { posCode: string; posName: string; posReason: string | null; buyerGstin: string | null; buyerName: string | null; buyerAddress: string | null } | null;
 }
+export interface RateTotal { gstRateBp: number; taxablePaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number }
 export interface Receipt {
-  business: BusinessDetails; logo: string | null; footer: string; paperWidthMm: number; bill: BillDetail;
+  business: BusinessDetails; stateName: string; logo: string | null; footer: string; paperWidthMm: number; bill: BillDetail;
+  amountInWords: string; taxByRate: RateTotal[]; showReverseCharge: boolean; signatory: string;
 }
+
+// Phase 5b: GST
+export interface Registration {
+  id: number; status: GstStatus; gstin: string | null; legalName: string | null; tradeName: string;
+  address: string; effectiveFrom: string; series: string;
+}
+export interface TaxSettings { largeTaxpayer: boolean; showReverseCharge: boolean; signatory: string }
+export interface TaxOverview {
+  current: Registration; pending: Registration | null; history: Registration[]; settings: TaxSettings;
+  stateCode: string; today: string; lastBillDate: string | null; usedSeries: string[];
+  einvoiceTurnoverLabel: string; largeTurnoverLabel: string;
+}
+export interface TaxChangeInput {
+  status: GstStatus; gstin: string | null; legalName: string | null; tradeName: string; address: string;
+  effectiveFrom: string; series: string;
+}
+export interface MissingHsn { itemId: number; name: string; hsnSac: string | null; problem: string }
+export interface HsnSuggestion { code: string; desc: string }
+export interface GstTot { taxablePaise: number; igstPaise: number; cgstPaise: number; sgstPaise: number }
+export interface GstSummary {
+  from: string; to: string; status: GstStatus; gstin: string | null;
+  sections: { section: string; count: number; tot: GstTot }[];
+  gstr3b: { outwardTaxable: GstTot; nilExemptPaise: number; interstateUnregistered: { posCode: string; posName: string; taxablePaise: number; igstPaise: number }[] } | null;
+  registerNet: GstTot; compositionTurnoverPaise: number | null;
+  issues: { level: "error" | "warning"; kind: string; message: string }[];
+  filed: boolean; canFile: boolean; filings: { from: string; to: string; filedAt: number }[];
+}
+export type GstExportKind = "gstr1Json" | "gstr1Xlsx" | "gstr3b" | "registers" | "pack";
 export interface UpiQr { link: string; size: number; modules: boolean[] }
 export interface ParkedBill { id: number; label: string; createdAt: number; draft: unknown }
 export interface Closing {
@@ -267,7 +310,7 @@ export type ReportKind =
   | "discounts" | "newCustomers" | "stockMovements" | "customerList";
 export interface ReportTable {
   title: string; from: string; to: string;
-  columns: { label: string; kind: "text" | "int" | "money" }[];
+  columns: { label: string; kind: "text" | "int" | "money" | "rate" }[];
   rows: (string | number)[][];
   totals: (number | null)[];
 }
@@ -389,6 +432,15 @@ export const api = {
   report: (kind: ReportKind, from: string, to: string) => invoke<ReportTable>("report", { kind, from, to }),
   reportExport: (kind: ReportKind, from: string, to: string, format: "csv" | "xlsx") => invoke<boolean>("report_export", { kind, from, to, format }),
   myDay: () => invoke<ReportTable>("my_day"),
+  taxOverview: () => invoke<TaxOverview>("tax_overview"),
+  taxChange: (input: TaxChangeInput) => invoke<Registration>("tax_change", { input }),
+  taxWithdraw: (id: number) => invoke<void>("tax_withdraw", { id }),
+  taxSettingsUpdate: (settings: TaxSettings) => invoke<TaxSettings>("tax_settings_update", { settings }),
+  gstItemsMissingHsn: () => invoke<MissingHsn[]>("gst_items_missing_hsn"),
+  hsnSuggestions: () => invoke<HsnSuggestion[]>("hsn_suggestions"),
+  gstSummary: (from: string, to: string) => invoke<GstSummary>("gst_summary", { from, to }),
+  gstExport: (kind: GstExportKind, from: string, to: string, password: string | null) => invoke<boolean>("gst_export", { kind, from, to, password }),
+  gstMarkFiled: (from: string, to: string) => invoke<void>("gst_mark_filed", { from, to }),
 };
 
 /** Field-level errors from an API error, keyed by field name. */

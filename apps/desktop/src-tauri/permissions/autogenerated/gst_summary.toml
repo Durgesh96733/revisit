@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gst-summary"
+description = "Enables the gst_summary command without any pre-configured scope."
+commands.allow = ["gst_summary"]
+
+[[permission]]
+identifier = "deny-gst-summary"
+description = "Denies the gst_summary command without any pre-configured scope."
+commands.deny = ["gst_summary"]

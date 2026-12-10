@@ -17,8 +17,9 @@ import { CheckIn } from "./screens/CheckIn";
 import { MyDay, Reports } from "./screens/Reports";
 import { Appointments } from "./screens/Appointments";
 import { Stock } from "./screens/Stock";
+import { Gst } from "./screens/Gst";
 
-type Page = "billing" | "checkin" | "bills" | "messages" | "customers" | "retention" | "day" | "catalog" | "settings" | "reports" | "appointments" | "stock";
+type Page = "billing" | "checkin" | "bills" | "messages" | "customers" | "retention" | "day" | "catalog" | "settings" | "reports" | "appointments" | "stock" | "gst";
 const HEARTBEAT_MS = 30_000;
 const POLL_MS = 10_000;
 
@@ -35,6 +36,14 @@ export function App() {
   const [palette, setPalette] = useState(false);
   const [lastUserId, setLastUserId] = useState<number | null>(null);
   const [openCustomer, setOpenCustomer] = useState<number | null>(null);
+  const [gstOn, setGstOn] = useState(false);
+  const signedIn_ = status?.session != null;
+  // GST menu: shown while the business is GST-registered (rechecked when
+  // the page changes, e.g. after a change in Settings → Tax).
+  useEffect(() => {
+    if (!signedIn_) return;
+    api.businessDetails().then((b) => setGstOn(!!b && b.gstStatus !== "unregistered"), () => setGstOn(false));
+  }, [signedIn_, page]);
   const lastBeat = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -149,6 +158,7 @@ export function App() {
     ...(hasAppointments ? [{ id: "appointments", label: t("nav.appointments"), run: () => setPage("appointments") }] : []),
     ...(hasStock ? [{ id: "stock", label: t("nav.stock"), run: () => setPage("stock") }] : []),
     ...(canEditCatalog ? [{ id: "reports", label: t("nav.reports"), run: () => setPage("reports") }] : []),
+    ...(canEditCatalog && gstOn ? [{ id: "gst", label: t("nav.gst"), run: () => setPage("gst") }] : []),
     { id: "messages", label: t("nav.messages"), run: () => setPage("messages") },
     { id: "customers", label: t("nav.customers", { customers: profile.terminology.customers }), run: () => { setOpenCustomer(null); setPage("customers"); } },
     ...(canEditCatalog ? [{ id: "retention", label: t("nav.retention"), run: () => setPage("retention") }] : []),
@@ -166,6 +176,7 @@ export function App() {
         {hasAppointments && <button className="btn-ghost justify-start" onClick={() => setPage("appointments")}>{t("nav.appointments")}</button>}
         {hasStock && <button className="btn-ghost justify-start" onClick={() => setPage("stock")}>{t("nav.stock")}</button>}
         {canEditCatalog && <button className="btn-ghost justify-start" onClick={() => setPage("reports")}>{t("nav.reports")}</button>}
+        {canEditCatalog && gstOn && <button className="btn-ghost justify-start" onClick={() => setPage("gst")}>{t("nav.gst")}</button>}
         <button className="btn-ghost justify-start" onClick={() => setPage("messages")}>{t("nav.messages")}</button>
         <button className="btn-ghost justify-start" onClick={() => { setOpenCustomer(null); setPage("customers"); }}>{t("nav.customers", { customers: profile.terminology.customers })}</button>
         {canEditCatalog && <button className="btn-ghost justify-start" onClick={() => setPage("retention")}>{t("nav.retention")}</button>}
@@ -191,6 +202,7 @@ export function App() {
         {page === "reports" && canEditCatalog && <Reports role={s.role} hasMemberships={hasMemberships} />}
         {page === "appointments" && hasAppointments && <Appointments />}
         {page === "stock" && hasStock && <Stock role={s.role} />}
+        {page === "gst" && canEditCatalog && gstOn && <Gst role={s.role} />}
         {page === "catalog" && <Catalog profile={profile} role={s.role} intent={intent} />}
         {page === "settings" && isOwner && <Settings idleSecs={status.idle_timeout_secs} onChanged={refresh} />}
       </main>

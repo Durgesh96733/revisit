@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hsn-suggestions"
+description = "Enables the hsn_suggestions command without any pre-configured scope."
+commands.allow = ["hsn_suggestions"]
+
+[[permission]]
+identifier = "deny-hsn-suggestions"
+description = "Denies the hsn_suggestions command without any pre-configured scope."
+commands.deny = ["hsn_suggestions"]

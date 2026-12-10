@@ -1,6 +1,7 @@
 import type { Profile } from "@revisit/core";
 import { formatRateBp } from "@revisit/core";
-import type { GstMeta, ItemType } from "../api";
+import { useEffect, useState } from "react";
+import { api, type GstMeta, type HsnSuggestion, type ItemType } from "../api";
 import { t } from "../i18n";
 import type { ItemDraft } from "./itemDraft";
 
@@ -90,7 +91,8 @@ export function ItemFields({ draft: d, onChange, errors, profile, gst, gstRegist
       {gstRegistered && (
         <label className="block">
           <span className="text-sm">{t("item.hsnSac")}</span>
-          <input className="input mt-1" inputMode="numeric" value={d.hsnSac} maxLength={8} onChange={(e) => set("hsnSac", e.target.value)} />
+          <input className="input mt-1" inputMode="numeric" list="hsn-suggestions" value={d.hsnSac} maxLength={8} onChange={(e) => set("hsnSac", e.target.value.replace(/\D/g, ""))} />
+          <HsnList value={d.hsnSac} />
           <Err msg={errors.hsnSac} />
         </label>
       )}
@@ -152,6 +154,26 @@ export function ItemFields({ draft: d, onChange, errors, profile, gst, gstRegist
           <Err msg={errors.isFree} />
         </label>
       )}
+    </>
+  );
+}
+
+let hsnCache: Promise<HsnSuggestion[]> | null = null;
+
+/** Common HSN/SAC codes for this business type, offered as suggestions. */
+function HsnList({ value }: { value: string }) {
+  const [list, setList] = useState<HsnSuggestion[]>([]);
+  useEffect(() => {
+    hsnCache ??= api.hsnSuggestions().catch(() => []);
+    void hsnCache.then(setList);
+  }, []);
+  const match = list.find((h) => h.code === value.trim());
+  return (
+    <>
+      <datalist id="hsn-suggestions">
+        {list.map((h) => <option key={h.code} value={h.code}>{h.desc}</option>)}
+      </datalist>
+      {match && <span className="text-xs text-slate-500">{match.desc}</span>}
     </>
   );
 }

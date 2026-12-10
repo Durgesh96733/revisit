@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gst-items-missing-hsn"
+description = "Enables the gst_items_missing_hsn command without any pre-configured scope."
+commands.allow = ["gst_items_missing_hsn"]
+
+[[permission]]
+identifier = "deny-gst-items-missing-hsn"
+description = "Denies the gst_items_missing_hsn command without any pre-configured scope."
+commands.deny = ["gst_items_missing_hsn"]

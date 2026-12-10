@@ -35,6 +35,8 @@ fn draft(core: &Core, customer: Option<i64>) -> BillDraft {
         apply_milestone: None,
         offer_code: None,
         extras: Default::default(),
+        buyer: None,
+        place_of_supply: None,
     }
 }
 
@@ -453,6 +455,8 @@ fn inactive_items_and_unknown_staff_are_refused() {
         apply_milestone: None,
         offer_code: None,
         extras: Default::default(),
+        buyer: None,
+        place_of_supply: None,
     };
     d.lines[0].staff_id = Some(999);
     assert!(matches!(

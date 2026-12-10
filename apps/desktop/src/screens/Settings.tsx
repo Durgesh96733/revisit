@@ -3,6 +3,8 @@ import { formatPaise, paiseToInput, parseRupees } from "@revisit/core";
 import { api, errorMessage, type AuditReport, type BillingSettings, type CloudConfig, type CloudSetup, type LoyaltySettings, type MessagingSettings, type OfferTemplate, type PaymentMode, type RetentionSettings, type Role, type UserSummary } from "../api";
 import { t } from "../i18n";
 import { useReauth } from "../components/Reauth";
+import { TaxSection } from "./TaxSection";
+import type { TaxOverview } from "../api";
 
 export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged: () => void }) {
   const { guard, dialog } = useReauth();
@@ -26,6 +28,7 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
   const [retention, setRetention] = useState<RetentionSettings | null>(null);
   const [messaging, setMessaging] = useState<MessagingSettings | null>(null);
   const [cloud, setCloud] = useState<CloudConfig | null>(null);
+  const [tax, setTax] = useState<TaxOverview | null>(null);
   const load = () =>
     run(async () => {
       setUsers(await api.listUsers());
@@ -35,6 +38,7 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
       const m = await api.messagingSettingsGet();
       setMessaging(m.settings);
       setCloud(m.cloud);
+      setTax(await api.taxOverview());
     });
   useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -97,6 +101,7 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
           onSave={(l) => run(async () => { setLoyalty(await api.loyaltySettingsUpdate(l)); setNote(t("settings.loyaltySaved")); })}
         />
       )}
+      {tax && <TaxSection overview={tax} run={run} onChanged={(o) => { setTax(o); setNote(t("tax.saved")); onChanged(); }} />}
       {retention && (
         <RetentionSection
           value={retention}

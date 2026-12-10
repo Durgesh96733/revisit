@@ -550,7 +550,7 @@ impl Core {
         }
         tx.execute(
             "UPDATE customers SET name = ?2, phone_e164 = NULL, dob_day = NULL, dob_month = NULL, dob_year = NULL,
-                    anniversary_day = NULL, anniversary_month = NULL, notes = '', marketing_consent = 0,
+                    anniversary_day = NULL, anniversary_month = NULL, notes = '', marketing_consent = 0, gstin = NULL, gst_name = NULL, gst_address = NULL,
                     opted_out_at = COALESCE(opted_out_at, ?3), erased_at = ?3, updated_at = ?3 WHERE id = ?1",
             params![id, format!("Erased customer #{id}"), now],
         )?;

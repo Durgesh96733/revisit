@@ -63,6 +63,8 @@ fn draft(customer_id: Option<i64>, lines: Vec<BillLineInput>) -> BillDraft {
         apply_milestone: None,
         offer_code: None,
         extras: BillExtras::default(),
+        buyer: None,
+        place_of_supply: None,
     }
 }
 
