@@ -521,12 +521,8 @@ impl CloudTransport for FakeMeta {
             .unwrap()
             .push((req.path.clone(), req.body.clone()));
         let mut a = self.answers.lock().unwrap();
-        assert!(
-            !a.is_empty(),
-            "unexpected call to {} {:?}",
-            req.path,
-            req.body
-        );
+        // (No request details in the message: they include account ids.)
+        assert!(!a.is_empty(), "unexpected extra call to Meta");
         let (status, body) = a.remove(0);
         Ok(CloudResponse {
             status,
