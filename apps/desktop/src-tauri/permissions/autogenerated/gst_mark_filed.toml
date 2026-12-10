@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gst-mark-filed"
+description = "Enables the gst_mark_filed command without any pre-configured scope."
+commands.allow = ["gst_mark_filed"]
+
+[[permission]]
+identifier = "deny-gst-mark-filed"
+description = "Denies the gst_mark_filed command without any pre-configured scope."
+commands.deny = ["gst_mark_filed"]

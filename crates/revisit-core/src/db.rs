@@ -75,6 +75,7 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         include_str!("../migrations/0004_retention.sql"),
     ),
     (5, "modules", include_str!("../migrations/0005_modules.sql")),
+    (6, "gst", include_str!("../migrations/0006_gst.sql")),
 ];
 
 /// Migrations that rebuild a table must run with foreign keys off (SQLite's

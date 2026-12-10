@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tax-settings-update"
+description = "Enables the tax_settings_update command without any pre-configured scope."
+commands.allow = ["tax_settings_update"]
+
+[[permission]]
+identifier = "deny-tax-settings-update"
+description = "Denies the tax_settings_update command without any pre-configured scope."
+commands.deny = ["tax_settings_update"]

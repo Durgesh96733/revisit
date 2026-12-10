@@ -8,6 +8,7 @@ use crate::billing::{self, BillDetail};
 use crate::error::{AppError, AppResult};
 use crate::roles::Permission;
 use crate::setup::{self, BusinessDetails};
+use crate::tax;
 use qrcode::{EcLevel, QrCode};
 use serde::Serialize;
 
@@ -24,11 +25,51 @@ pub struct UpiQr {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Receipt {
+    /// Business details as registered when this bill was made.
     pub business: BusinessDetails,
+    pub state_name: String,
     pub logo: Option<String>,
     pub footer: String,
     pub paper_width_mm: u8,
     pub bill: BillDetail,
+    pub amount_in_words: String,
+    /// Taxable value and tax per GST rate (tax invoices).
+    pub tax_by_rate: Vec<RateTotal>,
+    pub show_reverse_charge: bool,
+    pub signatory: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RateTotal {
+    pub gst_rate_bp: i64,
+    pub taxable_paise: i64,
+    pub cgst_paise: i64,
+    pub sgst_paise: i64,
+    pub igst_paise: i64,
+}
+
+pub fn tax_by_rate(bill: &BillDetail) -> Vec<RateTotal> {
+    let mut out: Vec<RateTotal> = Vec::new();
+    for l in &bill.lines {
+        match out.iter_mut().find(|r| r.gst_rate_bp == l.gst_rate_bp) {
+            Some(r) => {
+                r.taxable_paise += l.taxable_paise;
+                r.cgst_paise += l.cgst_paise;
+                r.sgst_paise += l.sgst_paise;
+                r.igst_paise += l.igst_paise;
+            }
+            None => out.push(RateTotal {
+                gst_rate_bp: l.gst_rate_bp,
+                taxable_paise: l.taxable_paise,
+                cgst_paise: l.cgst_paise,
+                sgst_paise: l.sgst_paise,
+                igst_paise: l.igst_paise,
+            }),
+        }
+    }
+    out.sort_by_key(|r| r.gst_rate_bp);
+    out
 }
 
 /// Percent-encode a UPI link parameter (RFC 3986 unreserved kept).
@@ -76,10 +117,21 @@ impl Core {
         let bill = self.bill_detail(bill_id)?;
         self.require(Permission::Billing)?;
         let conn = self.conn();
-        let business = billing::business(&conn)?;
+        // The registration the bill was issued under, not today's: an old
+        // bill reprints exactly as it was.
+        let reg = tax::registration_of_invoice(&conn, bill_id)?;
+        let business = tax::overlay(billing::business_raw(&conn)?, &reg);
         let settings = billing::billing_settings(&conn)?;
+        let tax_settings = tax::tax_settings(&conn)?;
         let logo = setup::asset_data_url(&conn, "logo")?;
+        let state_name =
+            crate::gst::state(&business.state_code).map_or(String::new(), |s| s.name.to_string());
         Ok(Receipt {
+            state_name,
+            amount_in_words: crate::gst::rupees_in_words(bill.total_paise),
+            tax_by_rate: tax_by_rate(&bill),
+            show_reverse_charge: tax_settings.show_reverse_charge,
+            signatory: tax_settings.signatory,
             business,
             logo,
             footer: settings.footer,

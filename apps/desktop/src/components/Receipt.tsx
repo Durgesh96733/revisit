@@ -23,7 +23,8 @@ const DOC_TITLE = {
   credit_note: "receipt.creditNote",
 } as const;
 
-/** Printable bill. Width follows the printer paper set in Settings. */
+/** Printable bill. Width follows the printer paper set in Settings. A GST
+ * tax invoice carries every field GST invoice rules ask for. */
 export function ReceiptView({ id }: { id: number }) {
   const [r, setR] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,33 +36,54 @@ export function ReceiptView({ id }: { id: number }) {
   const b = r.bill;
   const biz = r.business;
   const gst = biz.gstStatus === "regular";
+  const d = (iso: string) => iso.split("-").reverse().join("/");
+  const unit = (hsn: string | null) => (hsn && !hsn.startsWith("99") ? " Nos" : "");
+  const taxRow = (label: string, v: number) => v > 0 && <Row label={label} v={v} />;
   return (
     <div className="print-area receipt mx-auto bg-white p-3 font-mono text-[12px] leading-snug text-black shadow" data-paper={r.paperWidthMm === 58 ? "58" : "80"}>
       <div className="text-center">
         {r.logo && <img src={r.logo} alt="" className="mx-auto mb-1 max-h-16" />}
         <div className="text-[14px] font-bold">{biz.name}</div>
         {gst && biz.legalName && biz.legalName !== biz.name && <div>{biz.legalName}</div>}
-        <div>{biz.address}</div>
+        <div className="whitespace-pre-line">{biz.address}</div>
         <div>{t("receipt.phone", { phone: biz.phone })}</div>
-        {gst && biz.gstin && <div>GSTIN: {biz.gstin}</div>}
-        <div className="mt-1 font-bold">{t(DOC_TITLE[b.docType])}</div>
+        {biz.gstin && <div>GSTIN: {biz.gstin}</div>}
+        {gst && <div>{t("receipt.state", { name: r.stateName, code: biz.stateCode })}</div>}
+        <div className="mt-1 text-[13px] font-bold">{t(DOC_TITLE[b.docType])}</div>
         {b.status === "cancelled" && <div className="font-bold">{t("receipt.cancelled", { cn: b.cancelledByNumber ?? "" })}</div>}
       </div>
       <hr className="my-1 border-dashed border-black" />
-      <div className="flex justify-between"><span>{b.number}</span><span>{b.date.split("-").reverse().join("/")} {b.time}</span></div>
-      {b.cancelsNumber && <div>{t("receipt.against", { number: b.cancelsNumber })}</div>}
+      <div className="flex justify-between"><span>{b.number}</span><span>{d(b.date)} {b.time}</span></div>
+      {b.cancelsNumber && <div>{t("receipt.againstDated", { number: b.cancelsNumber, date: b.cancelsDate ? d(b.cancelsDate) : "" })}</div>}
       {b.cancelReason && <div>{t("receipt.reason", { reason: b.cancelReason })}</div>}
       {b.extras.tableToken && <div className="text-[14px] font-bold">{t("receipt.token", { token: b.extras.tableToken })}</div>}
-      {b.customerName && <div>{b.customerName} {b.customerPhone && `(${b.customerPhone.slice(-4).padStart(10, "•")})`}</div>}
+      {b.gst?.buyerGstin ? (
+        <div className="mt-1">
+          <div className="font-bold">{t("receipt.billTo")}</div>
+          <div>{b.gst.buyerName}</div>
+          {b.gst.buyerAddress && <div className="whitespace-pre-line">{b.gst.buyerAddress}</div>}
+          <div>GSTIN: {b.gst.buyerGstin}</div>
+        </div>
+      ) : (
+        b.customerName && <div>{b.customerName} {b.customerPhone && `(${b.customerPhone.slice(-4).padStart(10, "•")})`}</div>
+      )}
+      {gst && b.gst && <div>{t("receipt.pos", { name: b.gst.posName, code: b.gst.posCode })}</div>}
       <hr className="my-1 border-dashed border-black" />
       {b.lines.map((l, i) => (
-        <div key={i}>
-          <div>{l.name}{l.variant ? ` (${l.variant})` : ""}{gst && l.hsnSac ? ` · ${l.hsnSac}` : ""}</div>
+        <div key={i} className="mb-0.5">
+          <div>{l.name}{l.variant ? ` (${l.variant})` : ""}</div>
+          {gst && <div className="text-[11px]">{t("receipt.hsn", { code: l.hsnSac ?? "—" })}</div>}
           <div className="flex justify-between">
-            <span>{l.qty} × {formatPaise(l.unitPricePaise)}{gst && ` · ${formatRateBp(l.gstRateBp)}`}</span>
+            <span>{l.qty}{unit(l.hsnSac)} × {formatPaise(l.unitPricePaise)}</span>
             <span>{formatPaise(l.grossPaise)}</span>
           </div>
           {l.discountPaise > 0 && <div className="flex justify-between"><span>{t("receipt.discount")}</span><span>-{formatPaise(l.discountPaise)}</span></div>}
+          {gst && (
+            <div className="text-[11px]">
+              {t("receipt.lineTax", { taxable: formatPaise(l.taxablePaise), rate: formatRateBp(l.gstRateBp) })}
+              {l.igstPaise > 0 ? ` · IGST ${formatPaise(l.igstPaise)}` : l.cgstPaise + l.sgstPaise > 0 ? ` · CGST ${formatPaise(l.cgstPaise)} · SGST ${formatPaise(l.sgstPaise)}` : ""}
+            </div>
+          )}
           {l.staffName && <div className="text-[11px]">{t("receipt.servedBy", { name: l.staffName })}</div>}
         </div>
       ))}
@@ -73,17 +95,43 @@ export function ReceiptView({ id }: { id: number }) {
       {gst && (
         <>
           <Row label={t("receipt.taxable")} v={b.taxablePaise} />
-          {b.cgstPaise > 0 && <Row label="CGST" v={b.cgstPaise} />}
-          {b.sgstPaise > 0 && <Row label="SGST" v={b.sgstPaise} />}
-          {b.igstPaise > 0 && <Row label="IGST" v={b.igstPaise} />}
+          {r.taxByRate.length > 0 && (
+            <table className="my-1 w-full text-[11px] [&_td]:text-right [&_th]:text-right [&_td:first-child]:text-left [&_th:first-child]:text-left">
+              <thead>
+                <tr><th>{t("receipt.rate")}</th><th>{t("receipt.taxable")}</th>{b.interState ? <th>IGST</th> : <><th>CGST</th><th>SGST</th></>}</tr>
+              </thead>
+              <tbody>
+                {r.taxByRate.map((x) => (
+                  <tr key={x.gstRateBp}>
+                    <td>{formatRateBp(x.gstRateBp)}</td>
+                    <td>{formatPaise(x.taxablePaise)}</td>
+                    {b.interState ? <td>{formatPaise(x.igstPaise)}</td> : <><td>{formatPaise(x.cgstPaise)}</td><td>{formatPaise(x.sgstPaise)}</td></>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {taxRow("CGST", b.cgstPaise)}
+          {taxRow("SGST", b.sgstPaise)}
+          {taxRow("IGST", b.igstPaise)}
+          <Row label={t("receipt.totalTax")} v={b.cgstPaise + b.sgstPaise + b.igstPaise} />
         </>
       )}
       {b.roundoffPaise !== 0 && <Row label={t("receipt.roundoff")} v={b.roundoffPaise} />}
       <div className="flex justify-between text-[14px] font-bold"><span>{t("receipt.total")}</span><span>{formatPaise(b.totalPaise)}</span></div>
+      {gst && <div className="text-[11px]">{r.amountInWords}</div>}
       {b.payments.map((p, i) => <Row key={i} label={t(`pay.${p.mode}`)} v={p.amountPaise} />)}
+      {gst && r.showReverseCharge && <div className="mt-1 text-[11px]">{t("receipt.reverseCharge")}</div>}
       {!gst && biz.gstStatus === "composition" && <div className="mt-1 text-[11px]">{t("receipt.composition")}</div>}
-      {b.extras.followUpOn && <div className="mt-1 font-bold">{t("receipt.followUp", { date: b.extras.followUpOn.split("-").reverse().join("/") })}</div>}
-      {b.extras.alterationDue && <div className="mt-1 font-bold">{t("receipt.alteration", { date: b.extras.alterationDue.split("-").reverse().join("/") })}</div>}
+      {b.extras.followUpOn && <div className="mt-1 font-bold">{t("receipt.followUp", { date: d(b.extras.followUpOn) })}</div>}
+      {b.extras.alterationDue && <div className="mt-1 font-bold">{t("receipt.alteration", { date: d(b.extras.alterationDue) })}</div>}
+      {gst && (
+        <div className="mt-3 text-right text-[11px]">
+          <div>{t("receipt.for", { name: biz.legalName ?? biz.name })}</div>
+          <div className="mt-5">{r.signatory}</div>
+          <div>{t("receipt.signatory")}</div>
+        </div>
+      )}
       {r.footer && <div className="mt-2 text-center">{r.footer}</div>}
       <div className="mt-1 text-center text-[10px]">{t("receipt.servedByUser", { name: b.userName })}</div>
     </div>

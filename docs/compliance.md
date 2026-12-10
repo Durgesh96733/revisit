@@ -28,6 +28,10 @@ and their rules change; confirm the specifics with a professional
 | Erasure requests | Owner-only "Erase customer" removes name, number, birthday, anniversary, notes and message text. Bill amounts stay, without a name, for tax records. Logged. |
 | Security | The database is encrypted (SQLCipher) with a key protected by Windows. Staff accounts have limited rights. Sensitive actions need the owner's PIN. A tamper-evident activity log is kept. |
 | Tax records | Saved bills and credit notes can't be edited or deleted; numbering has no gaps. |
+| GST invoices | Tax invoices carry the fields GST invoice rules list (supplier and buyer GSTIN, place of supply, HSN/SAC, rate, CGST/SGST or IGST per line, totals by rate, amount in words, reverse-charge line, signatory). Composition businesses get a Bill of Supply with the required statement. |
+| GST status changes | Owner-only with the PIN, from a date that can't be before the last bill, with a new bill-number prefix. Old bills keep the registration they were issued under. |
+| GST returns | Revisit prepares GSTR-1 (JSON for the portal + Excel), a GSTR-3B helper, registers and an accountant pack. It **does not file** returns and doesn't make e-invoices (IRN/QR). Check every file before uploading; the JSON format follows the GST offline tool and must be re-checked when the portal changes. |
+| Filed periods | After you mark a period as filed, no bill can be dated in it. Refunds for its bills go into the current period. |
 | Retention period | Tax records are kept. A configurable retention period (default 8 years) for tax records arrives with backups (Phase 6). Confirm the required period with your accountant. |
 
 ## Your responsibilities

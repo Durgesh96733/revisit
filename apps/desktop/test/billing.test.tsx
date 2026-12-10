@@ -68,7 +68,7 @@ describe("billing screen", () => {
     await waitFor(() => expect(calls.some((c) => c.cmd === "bill_save")).toBe(true));
     const input = (calls.find((c) => c.cmd === "bill_save")!.args as { input: Record<string, unknown> }).input;
     expect(input).toEqual({
-      draft: { customerId: null, lines: [{ itemId: 1, variant: null, qty: 1, discount: { kind: "none" }, staffId: null, useMembership: null }], applyMilestone: null, offerCode: null, extras: { tableToken: null, followUpOn: null, alterationDue: null } },
+      draft: { customerId: null, lines: [{ itemId: 1, variant: null, qty: 1, discount: { kind: "none" }, staffId: null, useMembership: null }], applyMilestone: null, offerCode: null, extras: { tableToken: null, followUpOn: null, alterationDue: null }, buyer: null, placeOfSupply: null },
       payments: [{ mode: "cash", amountPaise: 25000, reference: null }],
       expectedTotalPaise: 25000,
       approver: null,

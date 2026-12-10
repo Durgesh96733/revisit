@@ -37,6 +37,8 @@ pub enum ColKind {
     Text,
     Int,
     Money,
+    /// GST rate in basis points (1800 = 18%).
+    Rate,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -65,14 +67,14 @@ pub struct Table {
     pub totals: Vec<Option<i64>>,
 }
 
-fn col(label: &str, kind: ColKind) -> Column {
+pub(crate) fn col(label: &str, kind: ColKind) -> Column {
     Column {
         label: label.into(),
         kind,
     }
 }
 
-fn finish(
+pub(crate) fn finish(
     title: &str,
     from: Ymd,
     to: Ymd,
@@ -84,7 +86,7 @@ fn finish(
         .iter()
         .enumerate()
         .map(|(i, c)| {
-            (sum && c.kind != ColKind::Text).then(|| {
+            (sum && matches!(c.kind, ColKind::Int | ColKind::Money)).then(|| {
                 rows.iter()
                     .map(|r| match &r[i] {
                         Cell::Int(v) => *v,
@@ -418,6 +420,15 @@ fn money_text(p: i64) -> String {
     format!("{sign}{}.{:02}", p.abs() / 100, p.abs() % 100)
 }
 
+pub(crate) fn rate_text(bp: i64) -> String {
+    let whole = bp / 100;
+    match bp % 100 {
+        0 => whole.to_string(),
+        f if f % 10 == 0 => format!("{whole}.{}", f / 10),
+        f => format!("{whole}.{f:02}"),
+    }
+}
+
 fn csv_field(s: &str) -> String {
     if s.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
@@ -443,6 +454,7 @@ pub fn to_csv(t: &Table) -> String {
             .map(|(cell, c)| match (cell, c.kind) {
                 (Cell::Text(s), _) => csv_field(&neutralize(s)),
                 (Cell::Int(v), ColKind::Money) => money_text(*v),
+                (Cell::Int(v), ColKind::Rate) => rate_text(*v),
                 (Cell::Int(v), _) => v.to_string(),
             })
             .collect();
@@ -453,22 +465,41 @@ pub fn to_csv(t: &Table) -> String {
 }
 
 pub fn to_xlsx(t: &Table) -> AppResult<Vec<u8>> {
-    use rust_xlsxwriter::{Format, Workbook};
+    to_xlsx_sheets(&[("Report", t)], true)
+}
+
+/// One workbook, one sheet per table. `heading` adds the title and date
+/// rows above the column names (off for files other tools import).
+pub fn to_xlsx_sheets(sheets: &[(&str, &Table)], heading: bool) -> AppResult<Vec<u8>> {
+    use rust_xlsxwriter::Workbook;
     let err = |_| AppError::Internal("xlsx".into());
     let mut wb = Workbook::new();
-    let ws = wb.add_worksheet();
+    for (name, t) in sheets {
+        let ws = wb.add_worksheet();
+        ws.set_name(*name).map_err(err)?;
+        write_sheet(ws, t, heading)?;
+    }
+    wb.save_to_buffer().map_err(err)
+}
+
+fn write_sheet(ws: &mut rust_xlsxwriter::Worksheet, t: &Table, heading: bool) -> AppResult<()> {
+    use rust_xlsxwriter::Format;
+    let err = |_| AppError::Internal("xlsx".into());
     let bold = Format::new().set_bold();
     let money = Format::new().set_num_format("#,##0.00");
-    ws.write_string_with_format(0, 0, neutralize(&t.title), &bold)
-        .map_err(err)?;
-    ws.write_string(1, 0, format!("{} to {}", t.from, t.to))
-        .map_err(err)?;
+    let top: u32 = if heading { 3 } else { 0 };
+    if heading {
+        ws.write_string_with_format(0, 0, neutralize(&t.title), &bold)
+            .map_err(err)?;
+        ws.write_string(1, 0, format!("{} to {}", t.from, t.to))
+            .map_err(err)?;
+    }
     for (c, h) in t.columns.iter().enumerate() {
-        ws.write_string_with_format(3, c as u16, neutralize(&h.label), &bold)
+        ws.write_string_with_format(top, c as u16, neutralize(&h.label), &bold)
             .map_err(err)?;
     }
     for (r, row) in t.rows.iter().enumerate() {
-        let r = r as u32 + 4;
+        let r = r as u32 + top + 1;
         for (c, (cell, colm)) in row.iter().zip(&t.columns).enumerate() {
             let c = c as u16;
             match (cell, colm.kind) {
@@ -478,12 +509,15 @@ pub fn to_xlsx(t: &Table) -> AppResult<Vec<u8>> {
                 (Cell::Int(v), ColKind::Money) => ws
                     .write_number_with_format(r, c, *v as f64 / 100.0, &money)
                     .map(|_| ()),
+                (Cell::Int(v), ColKind::Rate) => {
+                    ws.write_number(r, c, *v as f64 / 100.0).map(|_| ())
+                }
                 (Cell::Int(v), _) => ws.write_number(r, c, *v as f64).map(|_| ()),
             }
             .map_err(err)?;
         }
     }
-    let tr = t.rows.len() as u32 + 4;
+    let tr = t.rows.len() as u32 + top + 1;
     if t.totals.iter().any(Option::is_some) {
         ws.write_string_with_format(tr, 0, "Total", &bold)
             .map_err(err)?;
@@ -500,7 +534,7 @@ pub fn to_xlsx(t: &Table) -> AppResult<Vec<u8>> {
         }
     }
     ws.autofit();
-    wb.save_to_buffer().map_err(err)
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

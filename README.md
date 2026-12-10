@@ -4,11 +4,13 @@ Revisit is a Windows desktop app for cafés, salons, gyms, boutiques and clinics
 Staff bill customers at the counter; because every bill is linked to a customer,
 Revisit notices when regulars stop coming and helps win them back.
 
-> **Status: Phase 1 (Foundation) of 7.** The secure core is in place: encrypted
-> database, owner PIN + Recovery Key, staff roles, audit log, locked-down app
-> shell, and CI that builds all five installers. Billing, the catalog, the
-> retention engine and WhatsApp messaging arrive in Phases 2–5. See
-> [CHANGELOG.md](CHANGELOG.md).
+> **Status: Phases 1–5b of 7 done.** Encrypted database, owner PIN + Recovery
+> Key, staff roles and audit log; setup wizard and catalog; billing with GST
+> invoices, credit notes and day end; the retention engine with WhatsApp
+> messaging; business modules (memberships, appointments, packages, stock,
+> follow-ups), reports and exports; and GST returns support (GSTR-1, 3B
+> helper, accountant pack). Backups, updates and code signing come in Phase 6.
+> See [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

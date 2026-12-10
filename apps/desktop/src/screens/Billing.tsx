@@ -12,6 +12,8 @@ import {
   type BillPreview,
   type CustomerSummary,
   type Discount,
+  type GstBuyerInput,
+  type PosOverride,
   type Item,
   type PaymentMode,
   type Role,
@@ -65,6 +67,9 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
   const [applyReward, setApplyReward] = useState<number | null>(null);
   const [offerCode, setOfferCode] = useState<string | null>(null);
   const [extras, setExtras] = useState<BillExtras>({ tableToken: null, followUpOn: null, alterationDue: null });
+  const [gstRegular, setGstRegular] = useState(false);
+  const [buyer, setBuyer] = useState<GstBuyerInput | null>(null);
+  const [pos, setPos] = useState<PosOverride | null>(null);
   const [preview, setPreview] = useState<BillPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [mode, setMode] = useState<PaymentMode>("cash");
@@ -88,6 +93,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
     api.topItems().then(setTop, () => {});
     api.billingSettingsGet().then((s) => { setSettings(s); setMode(s.paymentModes[0] ?? "cash"); }, () => {});
     if (showStaff) api.staffForBilling().then(setStaff, () => {});
+    api.businessDetails().then((b) => setGstRegular(b?.gstStatus === "regular"), () => {});
     reloadHeld();
     searchRef.current?.focus();
   }, [showStaff, reloadHeld]);
@@ -106,13 +112,18 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
       applyMilestone: applyReward,
       offerCode,
       extras,
+      buyer: gstRegular ? buyer : null,
+      placeOfSupply: gstRegular && role === "owner" ? pos : null,
     }),
-    [customer, lines, applyReward, offerCode, extras],
+    [customer, lines, applyReward, offerCode, extras, buyer, pos, gstRegular, role],
   );
+
+  // A business bill waits until the full 15-character GSTIN is typed.
+  const buyerIncomplete = gstRegular && buyer !== null && buyer.gstin.trim().length < 15;
 
   // The backend computes every total; the screen only shows them.
   useEffect(() => {
-    if (lines.length === 0) {
+    if (lines.length === 0 || buyerIncomplete) {
       setPreview(null);
       setPreviewError(null);
       return;
@@ -124,7 +135,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
       );
     }, PREVIEW_DELAY_MS);
     return () => clearTimeout(h);
-  }, [draft, lines.length]);
+  }, [draft, lines.length, buyerIncomplete]);
 
   // Look the customer up as soon as 10 digits are typed.
   useEffect(() => {
@@ -173,6 +184,8 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
     setApplyReward(null);
     setOfferCode(null);
     setExtras({ tableToken: null, followUpOn: null, alterationDue: null });
+    setBuyer(null);
+    setPos(null);
     setReceived("");
     setSplit(false);
     setSplitCash("");
@@ -410,6 +423,9 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
               </label>
             )}
           </div>
+        )}
+        {gstRegular && lines.length > 0 && (
+          <GstPanel buyer={buyer} setBuyer={setBuyer} pos={pos} setPos={setPos} customer={customer} preview={preview} isOwner={role === "owner"} />
         )}
         {previewError && <p className="err" role="alert">{previewError}</p>}
         {preview && <Totals p={preview} />}
@@ -684,6 +700,68 @@ function ApprovalDialog({ capBp, onCancel, onApprove }: { capBp: number; onCance
           <button type="button" className="btn-ghost" onClick={onCancel}>{t("approve.cancel")}</button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/** "GST bill for business": the buyer's GSTIN, name and address. The place
+ * of supply and tax type come back from the backend; only the owner can
+ * change the place of supply, with a reason. */
+function GstPanel({ buyer, setBuyer, pos, setPos, customer, preview, isOwner }: {
+  buyer: GstBuyerInput | null; setBuyer: (b: GstBuyerInput | null) => void;
+  pos: PosOverride | null; setPos: (p: PosOverride | null) => void;
+  customer: CustomerSummary | null; preview: BillPreview | null; isOwner: boolean;
+}) {
+  const [states, setStates] = useState<{ code: string; name: string }[]>([]);
+  useEffect(() => {
+    api.gstMeta().then((m) => setStates(m.states), () => {});
+  }, []);
+  const g = preview?.gst ?? null;
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+      <label className="flex items-center gap-2 font-medium">
+        <input
+          type="checkbox"
+          checked={buyer !== null}
+          onChange={(e) => setBuyer(e.target.checked ? (customer?.gst ? { ...customer.gst } : { gstin: "", name: customer?.name ?? "", address: "" }) : null)}
+        />
+        {t("gstbill.toggle")}
+      </label>
+      {buyer && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block">{t("gstbill.gstin")}
+            <input className="input font-mono uppercase" maxLength={15} value={buyer.gstin} onChange={(e) => setBuyer({ ...buyer, gstin: e.target.value.toUpperCase().replace(/\s/g, "") })} />
+            {g?.buyerStateName && <span className="text-xs text-slate-500">{t("gstbill.state", { name: g.buyerStateName })}</span>}
+            {buyer.gstin.trim().length < 15 && <span className="text-xs text-slate-500">{t("gstbill.typeGstin")}</span>}
+          </label>
+          <label className="block">{t("gstbill.name")}
+            <input className="input" maxLength={100} value={buyer.name} onChange={(e) => setBuyer({ ...buyer, name: e.target.value })} />
+          </label>
+          <label className="block sm:col-span-2">{t("gstbill.address")}
+            <input className="input" maxLength={300} value={buyer.address} onChange={(e) => setBuyer({ ...buyer, address: e.target.value })} />
+          </label>
+        </div>
+      )}
+      {g && (
+        <p className="text-slate-600 dark:text-slate-300">
+          {t("gstbill.pos", { name: g.posName, code: g.posCode })} · {g.interState ? t("gstbill.igst") : t("gstbill.cgstSgst")}
+        </p>
+      )}
+      {g?.checkGstinWarning && <p className="rounded bg-amber-50 px-2 py-1 text-amber-900">{t("gstbill.checkPortal")}</p>}
+      {isOwner && (
+        <details open={pos !== null}>
+          <summary className="cursor-pointer text-slate-500">{t("gstbill.changePos")}</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <select className="input" aria-label={t("gstbill.posLabel")} value={pos?.code ?? ""} onChange={(e) => setPos(e.target.value ? { code: e.target.value, reason: pos?.reason ?? "" } : null)}>
+              <option value="">{t("gstbill.posDefault")}</option>
+              {states.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}
+            </select>
+            {pos && (
+              <input className="input" maxLength={200} placeholder={t("gstbill.posReason")} value={pos.reason} onChange={(e) => setPos({ ...pos, reason: e.target.value })} />
+            )}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

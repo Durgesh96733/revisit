@@ -202,6 +202,58 @@ pub struct BillDraft {
     /// Table/token (café), follow-up date (clinic), alteration date (boutique).
     #[serde(default)]
     pub extras: crate::modules::BillExtras,
+    /// "GST bill for business": the buyer's GSTIN, legal name and address.
+    #[serde(default)]
+    pub buyer: Option<GstBuyerInput>,
+    /// Owner-only change of place of supply, with a reason.
+    #[serde(default)]
+    pub place_of_supply: Option<PosOverride>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GstBuyerInput {
+    pub gstin: String,
+    pub name: String,
+    #[serde(default)]
+    pub address: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PosOverride {
+    pub code: String,
+    pub reason: String,
+}
+
+/// GST details of a bill being made (tax invoices only).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GstPreview {
+    pub pos_code: String,
+    pub pos_name: String,
+    pub inter_state: bool,
+    /// Place of supply was changed from the default (needs the owner).
+    pub pos_changed: bool,
+    pub buyer_state_name: Option<String>,
+    /// Remind the owner to check the buyer's GSTIN on the GST portal.
+    pub check_gstin_warning: bool,
+}
+
+/// pos_code, pos_reason, buyer_gstin, buyer_name, buyer_address
+type GstRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+#[derive(Debug, Clone)]
+struct GstResolved {
+    pos_code: String,
+    pos_reason: Option<String>,
+    buyer: Option<(String, String, String)>,
 }
 
 /// An open, customer-bound offer the cashier can apply.
@@ -276,6 +328,8 @@ pub struct BillPreview {
     /// Discount above the signed-in user's limit: needs an owner/manager PIN.
     pub needs_approval: bool,
     pub discount_cap_bp: Option<i64>,
+    /// Place of supply and buyer (GST-registered businesses only).
+    pub gst: Option<GstPreview>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -288,10 +342,16 @@ pub struct SavedBill {
 
 // ---------------------------------------------------------------- helpers
 
-pub fn business(conn: &Connection) -> AppResult<BusinessDetails> {
+/// Business details as entered at setup (GST fields may be out of date).
+pub fn business_raw(conn: &Connection) -> AppResult<BusinessDetails> {
     db::get_setting(conn, "business")?
         .and_then(|j| serde_json::from_str(&j).ok())
         .ok_or(AppError::NotSetUp)
+}
+
+/// Business details with today's GST registration applied.
+pub fn business(conn: &Connection) -> AppResult<BusinessDetails> {
+    crate::tax::current_business(conn)
 }
 
 pub fn billing_settings(conn: &Connection) -> AppResult<BillingSettings> {
@@ -306,11 +366,84 @@ pub fn loyalty_settings(core: &Core, conn: &Connection) -> AppResult<LoyaltySett
         .unwrap_or_else(|| LoyaltySettings::defaults_for(core)))
 }
 
-fn tax_mode(b: &BusinessDetails) -> (TaxMode, &'static str) {
-    match b.gst_status {
-        GstStatus::Regular => (TaxMode::Gst { inter_state: false }, "tax_invoice"),
+fn tax_mode(status: GstStatus, inter_state: bool) -> (TaxMode, &'static str) {
+    match status {
+        GstStatus::Regular => (TaxMode::Gst { inter_state }, "tax_invoice"),
         GstStatus::Composition | GstStatus::Unregistered => (TaxMode::NoTax, "bill_of_supply"),
     }
+}
+
+fn clean_text(s: &str, max: usize) -> Option<String> {
+    let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    (t.chars().count() <= max && !t.chars().any(char::is_control)).then_some(t)
+}
+
+/// Place of supply and buyer for a GST bill. The tax type (CGST+SGST or
+/// IGST) follows from this in the backend; the UI never chooses it.
+fn resolve_gst(
+    draft: &BillDraft,
+    reg: &crate::tax::Registration,
+    home_state: &str,
+) -> AppResult<Option<GstResolved>> {
+    if reg.status != GstStatus::Regular {
+        if draft.buyer.is_some() || draft.place_of_supply.is_some() {
+            return Err(AppError::validation(
+                "GST bills for businesses need a GST registration (Settings → Tax).",
+            ));
+        }
+        return Ok(None);
+    }
+    let buyer = match &draft.buyer {
+        None => None,
+        Some(b) => {
+            let g = crate::gst::validate_gstin(&b.gstin)
+                .map_err(|m| AppError::Validation(format!("Customer GSTIN: {m}")))?;
+            if reg.gstin.as_deref() == Some(g.as_str()) {
+                return Err(AppError::validation(
+                    "That's your own GSTIN. Enter the customer's GSTIN.",
+                ));
+            }
+            let name = clean_text(&b.name, 100)
+                .filter(|n| !n.is_empty())
+                .ok_or_else(|| {
+                    AppError::validation(
+                        "Enter the customer's business name (as on their GST certificate).",
+                    )
+                })?;
+            let addr = b.address.trim().to_string();
+            if addr.chars().count() > 300 || addr.chars().any(|c| c.is_control() && c != '\n') {
+                return Err(AppError::validation(
+                    "The customer's address can be at most 300 characters.",
+                ));
+            }
+            Some((g, name, addr))
+        }
+    };
+    let default_pos = buyer
+        .as_ref()
+        .map_or(home_state.to_string(), |(g, _, _)| g[0..2].to_string());
+    let (pos_code, pos_reason) = match &draft.place_of_supply {
+        Some(o) if o.code.trim() != default_pos => {
+            let code = o.code.trim();
+            if crate::gst::state(code).is_none() {
+                return Err(AppError::validation("Choose a valid place of supply."));
+            }
+            let reason = clean_text(&o.reason, 200)
+                .filter(|r| r.chars().count() >= 3)
+                .ok_or_else(|| {
+                    AppError::validation(
+                        "Write why the place of supply is different (3 to 200 characters).",
+                    )
+                })?;
+            (code.to_string(), Some(reason))
+        }
+        _ => (default_pos, None),
+    };
+    Ok(Some(GstResolved {
+        pos_code,
+        pos_reason,
+        buyer,
+    }))
 }
 
 fn role_cap(role: Role, s: &BillingSettings) -> Option<i64> {
@@ -356,6 +489,9 @@ struct Resolved {
     hsn: Vec<Option<String>>,
     calc: BillResult,
     doc_type: &'static str,
+    registration_id: i64,
+    gst: Option<GstResolved>,
+    home_state: String,
     prices_include_tax: bool,
     offer: Option<LoyaltyOffer>,
     applied: Option<LoyaltyOffer>,
@@ -375,7 +511,13 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
     let biz = business(conn)?;
     let settings = billing_settings(conn)?;
     let loyalty = loyalty_settings(core, conn)?;
-    let (mode, doc_type) = tax_mode(&biz);
+    let reg = crate::tax::registration_on(conn, today)?;
+    let gst_info = resolve_gst(draft, &reg, &biz.state_code)?;
+    let inter_state = gst_info
+        .as_ref()
+        .is_some_and(|g| g.pos_code != biz.state_code);
+    let (mode, doc_type) = tax_mode(reg.status, inter_state);
+    let hsn_min = crate::tax::hsn_min_digits(&crate::tax::tax_settings(conn)?);
     if draft.lines.is_empty() {
         return Err(AppError::validation("Add at least one item."));
     }
@@ -408,6 +550,13 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
                 "An item on this bill is no longer in the catalog. Remove it and add it again.",
             ));
         };
+        if reg.status == GstStatus::Regular
+            && let Err(p) = crate::gst::check_hsn(hsn_sac.as_deref().unwrap_or(""), hsn_min)
+        {
+            return Err(AppError::Validation(format!(
+                "{name}: {p}. A GST bill needs it — add it in Catalog (edit the item → HSN/SAC), or ask the owner or a manager."
+            )));
+        }
         if let Some(v) = &l.variant {
             let ok = conn
                 .query_row(
@@ -610,6 +759,9 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
         hsn,
         calc,
         doc_type,
+        registration_id: reg.id,
+        gst: gst_info,
+        home_state: biz.state_code.clone(),
         prices_include_tax: settings.prices_include_tax,
         offer,
         applied,
@@ -879,6 +1031,21 @@ pub struct BillDetail {
     pub offer_label: Option<String>,
     pub offer_paise: i64,
     pub extras: crate::modules::BillExtras,
+    /// Date of the bill a credit note reverses.
+    pub cancels_date: Option<String>,
+    pub inter_state: bool,
+    pub gst: Option<BillGstOut>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillGstOut {
+    pub pos_code: String,
+    pub pos_name: String,
+    pub pos_reason: Option<String>,
+    pub buyer_gstin: Option<String>,
+    pub buyer_name: Option<String>,
+    pub buyer_address: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -1039,7 +1206,21 @@ impl Core {
         let today = self.today().iso();
         let r = resolve(self, &conn, draft, &today)?;
         let cap = role_cap(me.role, &r.settings);
+        let gst = r.gst.as_ref().map(|g| GstPreview {
+            pos_name: crate::gst::state(&g.pos_code).map_or(String::new(), |s| s.name.to_string()),
+            inter_state: g.pos_code != r.home_state,
+            pos_changed: g.pos_reason.is_some(),
+            buyer_state_name: g
+                .buyer
+                .as_ref()
+                .and_then(|(b, _, _)| crate::gst::state(&b[0..2]))
+                .map(|s| s.name.to_string()),
+            check_gstin_warning: g.buyer.is_some()
+                && r.calc.total_paise >= crate::gst::config().b2b_check_warning_paise,
+            pos_code: g.pos_code.clone(),
+        });
         Ok(BillPreview {
+            gst,
             needs_approval: cap.is_some_and(|c| r.manual_discount_bp > c),
             discount_cap_bp: cap,
             loyalty_applied_paise: r.applied.as_ref().map_or(0, |a| a.amount_paise),
@@ -1076,6 +1257,11 @@ impl Core {
         if r.calc.total_paise != input.expected_total_paise {
             return Err(AppError::validation(
                 "The bill changed (a price or discount was updated). Please check the total and try again.",
+            ));
+        }
+        if r.gst.as_ref().is_some_and(|g| g.pos_reason.is_some()) && me.role != Role::Owner {
+            return Err(AppError::validation(
+                "Only the owner can change the place of supply.",
             ));
         }
 
@@ -1139,14 +1325,49 @@ impl Core {
             "INSERT INTO invoices (number, series, fy, seq, doc_type, customer_id, user_id, approved_by, created_at, business_date,
                                    prices_include_tax, inter_state, subtotal_paise, discount_paise, taxable_paise, cgst_paise,
                                    sgst_paise, igst_paise, tax_paise, roundoff_paise, total_paise, loyalty_paise, prev_hash, hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, '', ?22)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?23, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, '', ?22)",
             params![
                 number, biz.invoice_prefix, fy, seq, r.doc_type, input.draft.customer_id, me.user_id, approved_by, now, today,
                 r.prices_include_tax as i64, c.subtotal_paise, c.discount_paise, c.taxable_paise, c.cgst_paise, c.sgst_paise,
-                c.igst_paise, c.tax_paise, c.roundoff_paise, c.total_paise, loyalty_paise, format!("pending-{number}")
+                c.igst_paise, c.tax_paise, c.roundoff_paise, c.total_paise, loyalty_paise, format!("pending-{number}"),
+                r.gst.as_ref().is_some_and(|g| g.pos_code != r.home_state) as i64
             ],
         )?;
         let id = tx.last_insert_rowid();
+        let (pos, pos_reason, buyer) = match &r.gst {
+            Some(g) => (g.pos_code.clone(), g.pos_reason.clone(), g.buyer.clone()),
+            None => (r.home_state.clone(), None, None),
+        };
+        tx.execute(
+            "INSERT INTO invoice_gst (invoice_id, registration_id, pos_code, pos_reason, buyer_gstin, buyer_name, buyer_address)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                id,
+                r.registration_id,
+                pos,
+                pos_reason,
+                buyer.as_ref().map(|b| &b.0),
+                buyer.as_ref().map(|b| &b.1),
+                buyer.as_ref().map(|b| b.2.as_str()).filter(|a| !a.is_empty()),
+            ],
+        )?;
+        if let (Some(cid), Some((g, n, a))) = (input.draft.customer_id, &buyer) {
+            // Filled in for this customer's next GST bill.
+            tx.execute(
+                "UPDATE customers SET gstin = ?2, gst_name = ?3, gst_address = ?4, updated_at = ?5 WHERE id = ?1",
+                params![cid, g, n, Some(a.as_str()).filter(|a| !a.is_empty()), now],
+            )?;
+        }
+        if let Some(reason) = &pos_reason {
+            audit::append(
+                &tx,
+                Some(me.user_id),
+                "bill.place_of_supply_changed",
+                "invoice",
+                &id.to_string(),
+                json!({"pos": pos, "home_state": r.home_state, "reason": reason}),
+            )?;
+        }
         for (i, (l, lr)) in r.lines.iter().zip(&c.lines).enumerate() {
             tx.execute(
                 "INSERT INTO invoice_lines (invoice_id, line_no, item_id, name_snapshot, variant_snapshot, hsn_sac_snapshot,
@@ -1358,6 +1579,23 @@ impl Core {
             params![number, fy, seq, me.user_id, now, today, reason, format!("pending-{number}"), id],
         )?;
         let cn = tx.last_insert_rowid();
+        // The credit note keeps the original's registration, place of
+        // supply and buyer, so the tax is reversed exactly.
+        let orig_reg = crate::tax::registration_of_invoice(&tx, id)?;
+        let orig_gst: Option<GstRow> = tx
+            .query_row(
+                "SELECT pos_code, pos_reason, buyer_gstin, buyer_name, buyer_address FROM invoice_gst WHERE invoice_id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+        let (pos, pr, bg, bn, ba) =
+            orig_gst.unwrap_or_else(|| (biz.state_code.clone(), None, None, None, None));
+        tx.execute(
+            "INSERT INTO invoice_gst (invoice_id, registration_id, pos_code, pos_reason, buyer_gstin, buyer_name, buyer_address)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![cn, orig_reg.id, pos, pr, bg, bn, ba],
+        )?;
         tx.execute(
             "INSERT INTO invoice_lines (invoice_id, line_no, item_id, name_snapshot, variant_snapshot, hsn_sac_snapshot,
                     unit_price_paise, qty, gross_paise, discount_paise, taxable_paise, gst_rate_bp, cgst_paise, sgst_paise,
@@ -1643,7 +1881,8 @@ pub(crate) fn load_detail(conn: &Connection, id: i64) -> AppResult<Option<BillDe
                     (SELECT number FROM invoices cn WHERE cn.cancels_invoice_id = i.id),
                     i.cancel_reason,
                     (SELECT label || ' (' || code || ')' FROM offers WHERE redeemed_invoice_id = i.id),
-                    COALESCE((SELECT redeemed_paise FROM offers WHERE redeemed_invoice_id = i.id), 0)
+                    COALESCE((SELECT redeemed_paise FROM offers WHERE redeemed_invoice_id = i.id), 0),
+                    (SELECT business_date FROM invoices o WHERE o.id = i.cancels_invoice_id), i.inter_state
              FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id JOIN users u ON u.id = i.user_id
              WHERE i.id = ?1",
             [id],
@@ -1678,12 +1917,32 @@ pub(crate) fn load_detail(conn: &Connection, id: i64) -> AppResult<Option<BillDe
                     offer_label: r.get(21)?,
                     offer_paise: r.get(22)?,
                     extras: Default::default(),
+                    cancels_date: r.get(23)?,
+                    inter_state: r.get::<_, i64>(24)? == 1,
+                    gst: None,
                 })
             },
         )
         .optional()?;
     let Some(mut d) = head else { return Ok(None) };
     d.extras = crate::modules::load_extras(conn, id)?;
+    d.gst = conn
+        .query_row(
+            "SELECT pos_code, pos_reason, buyer_gstin, buyer_name, buyer_address FROM invoice_gst WHERE invoice_id = ?1",
+            [id],
+            |r| {
+                let pos: String = r.get(0)?;
+                Ok(BillGstOut {
+                    pos_name: crate::gst::state(&pos).map_or(String::new(), |s| s.name.to_string()),
+                    pos_code: pos,
+                    pos_reason: r.get(1)?,
+                    buyer_gstin: r.get(2)?,
+                    buyer_name: r.get(3)?,
+                    buyer_address: r.get(4)?,
+                })
+            },
+        )
+        .optional()?;
     let mut st = conn.prepare(
         "SELECT l.name_snapshot, l.variant_snapshot, l.hsn_sac_snapshot, l.unit_price_paise, l.qty, l.gross_paise, l.discount_paise,
                 l.taxable_paise, l.gst_rate_bp, l.cgst_paise, l.sgst_paise, l.igst_paise, u.name

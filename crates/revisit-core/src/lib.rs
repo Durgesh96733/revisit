@@ -18,6 +18,7 @@ pub mod db;
 pub mod error;
 pub mod fsutil;
 pub mod gst;
+pub mod gstr;
 pub mod keystore;
 pub mod messaging;
 pub mod modules;
@@ -27,6 +28,7 @@ pub mod reports;
 pub mod retention;
 pub mod roles;
 pub mod setup;
+pub mod tax;
 
 pub use app::Core;
 pub use business::BusinessType;

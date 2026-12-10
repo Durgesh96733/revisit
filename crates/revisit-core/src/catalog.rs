@@ -224,13 +224,18 @@ pub fn validate_item(input: &ItemInput, allow_free: bool) -> Result<ItemInput, V
     }
     out.hsn_sac = match input.hsn_sac.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(h) if (4..=8).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_digit()) => {
-            Some(h.to_string())
-        }
-        Some(_) => {
-            errs.push(fe("hsnSac", "HSN/SAC must be 4 to 8 digits."));
-            None
-        }
+        // Same rule as GST billing, so a code accepted here never blocks a bill.
+        Some(h) => match crate::gst::check_hsn(h, 4) {
+            Ok(()) => Some(h.to_string()),
+            Err(m) => {
+                let mut c = m.chars();
+                let msg = c
+                    .next()
+                    .map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
+                errs.push(fe("hsnSac", format!("{msg}.")));
+                None
+            }
+        },
     };
     let range = |v: Option<i64>,
                  lo: i64,

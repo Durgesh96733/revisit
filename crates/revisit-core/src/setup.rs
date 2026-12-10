@@ -427,6 +427,19 @@ pub fn apply_draft(tx: &Connection) -> AppResult<usize> {
         catalog::insert(tx, &it)?;
     }
     db::set_setting(tx, "business", &to_json(&business))?;
+    tx.execute(
+        "INSERT INTO tax_registrations (status, gstin, legal_name, trade_name, address, effective_from, series, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, '2000-01-01', ?6, ?7)",
+        rusqlite::params![
+            crate::tax::status_str(business.gst_status),
+            business.gstin,
+            business.legal_name,
+            business.name,
+            business.address,
+            business.invoice_prefix,
+            crate::db::now_unix()
+        ],
+    )?;
     db::set_setting(tx, "billing", &to_json(&billing))?;
     db::set_setting(tx, "messaging", &to_json(&messaging))?;
     tx.execute(

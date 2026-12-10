@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Phase 5b — GST
+- Settings → Tax: change GST status or GSTIN from a date (owner, PIN). A new bill-number prefix starts then; old bills keep theirs and reprint exactly as issued. A change that hasn't started can be cancelled.
+- GST tax invoice with every required field: GSTINs, state, place of supply, HSN/SAC per line, CGST+SGST or IGST, totals by rate, amount in words, reverse-charge line, authorised signatory.
+- "GST bill for a business" at the counter: customer GSTIN (checked, state shown), name and address; kept on their profile for next time. IGST or CGST+SGST is decided automatically. Owner can change the place of supply with a reason.
+- HSN/SAC codes required for GST bills; the Catalog lists items that need one and suggests common codes for your business type.
+- GST screen (owner/manager): checks for a month or quarter, GSTR-1 file for the portal (JSON) and in Excel, GSTR-3B helper, sales and credit-note registers, and an accountant pack (ZIP, optional password). Owner-only exports.
+- Mark a period as filed: no bill can be dated in it afterwards. Exports remember what they covered and warn if bills changed.
+- Composition: Bill of Supply with the required statement; turnover per period for CMP-08.
+- **After updating:** if you're GST-registered, add HSN/SAC codes to your items (Catalog shows which) before the next bill.
+
 ### Phase 5 — Business modules, roles, reports
 - Gym: memberships with start/end dates, renewals that start after the current one ends, pause/resume (manager+), check-in refuses ended or paused memberships, renewal reminders 7 days before and on the last day, "ending this week" list.
 - Salon: appointment book (day view, by staff, no double-booking, reminder the day before); prepaid packages — tick "use package" on the bill and a session is used.

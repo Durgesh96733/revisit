@@ -15,6 +15,8 @@ use revisit_core::billing::{
 use revisit_core::catalog::{ImportPreview, Item, ItemInput, MAX_IMPORT_BYTES};
 use revisit_core::crm::{CustomerEdit, CustomerFilter, CustomerProfile, CustomerRow};
 use revisit_core::customers::{CustomerInput, CustomerSummary};
+use revisit_core::gst::HsnSuggestion;
+use revisit_core::gstr::{GstExport, GstSummary};
 use revisit_core::messaging::CloudTransport;
 use revisit_core::modules::{Appointment, AppointmentInput, Membership, StockRow};
 use revisit_core::receipt::{Receipt, UpiQr};
@@ -26,6 +28,7 @@ use revisit_core::retention::{
 use revisit_core::setup::{
     BillingSettings, BusinessDetails, MessagingSettings, PaymentMode, SetupDraft,
 };
+use revisit_core::tax::{MissingHsn, Registration, TaxChangeInput, TaxOverview, TaxSettings};
 use revisit_core::{AppError, AppResult, BusinessType, Core, Role};
 use serde::Serialize;
 use std::sync::Arc;
@@ -854,6 +857,97 @@ fn my_day(state: tauri::State<'_, AppCore>) -> AppResult<Table> {
     state.get()?.my_day()
 }
 
+// ---------------------------------------------------------------- GST (Phase 5b)
+
+#[tauri::command]
+fn tax_overview(state: tauri::State<'_, AppCore>) -> AppResult<TaxOverview> {
+    state.get()?.tax_overview()
+}
+
+#[tauri::command]
+fn tax_change(state: tauri::State<'_, AppCore>, input: TaxChangeInput) -> AppResult<Registration> {
+    cap(&input.trade_name, 400)?;
+    cap(&input.address, 1200)?;
+    cap(&input.series, 20)?;
+    cap(&input.effective_from, 20)?;
+    cap(input.gstin.as_deref().unwrap_or(""), 40)?;
+    cap(input.legal_name.as_deref().unwrap_or(""), 400)?;
+    state.get()?.tax_change(&input)
+}
+
+#[tauri::command]
+fn tax_withdraw(state: tauri::State<'_, AppCore>, id: i64) -> AppResult<()> {
+    state.get()?.tax_withdraw(id)
+}
+
+#[tauri::command]
+fn tax_settings_update(
+    state: tauri::State<'_, AppCore>,
+    settings: TaxSettings,
+) -> AppResult<TaxSettings> {
+    cap(&settings.signatory, 240)?;
+    state.get()?.tax_settings_update(settings)
+}
+
+#[tauri::command]
+fn gst_items_missing_hsn(state: tauri::State<'_, AppCore>) -> AppResult<Vec<MissingHsn>> {
+    state.get()?.gst_items_missing_hsn()
+}
+
+#[tauri::command]
+fn hsn_suggestions(state: tauri::State<'_, AppCore>) -> AppResult<Vec<HsnSuggestion>> {
+    state.get()?.hsn_suggestions()
+}
+
+#[tauri::command]
+async fn gst_summary(
+    state: tauri::State<'_, AppCore>,
+    from: String,
+    to: String,
+) -> AppResult<GstSummary> {
+    cap(&from, 20)?;
+    cap(&to, 20)?;
+    blocking(&state, move |c| c.gst_summary(&from, &to)).await
+}
+
+#[tauri::command]
+async fn gst_export(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppCore>,
+    kind: GstExport,
+    from: String,
+    to: String,
+    password: Option<String>,
+) -> AppResult<bool> {
+    cap(&from, 20)?;
+    cap(&to, 20)?;
+    cap(password.as_deref().unwrap_or(""), 256)?;
+    // Owner/PIN checks and the pre-export checks run before any dialog opens.
+    let file = blocking(&state, move |c| {
+        c.gst_export(
+            kind,
+            &from,
+            &to,
+            password.as_deref().filter(|p| !p.is_empty()),
+        )
+    })
+    .await?;
+    let ext = file
+        .file_name
+        .rsplit('.')
+        .next()
+        .unwrap_or("bin")
+        .to_string();
+    files::save_bytes(&window, "Save GST file", &file.file_name, &ext, file.bytes).await
+}
+
+#[tauri::command]
+fn gst_mark_filed(state: tauri::State<'_, AppCore>, from: String, to: String) -> AppResult<()> {
+    cap(&from, 20)?;
+    cap(&to, 20)?;
+    state.get()?.gst_mark_filed(&from, &to)
+}
+
 // ---------------------------------------------------------------- navigation guard
 
 /// The webview may only ever show the bundled app. External links (WhatsApp,
@@ -994,6 +1088,15 @@ pub fn run() {
             report,
             report_export,
             my_day,
+            tax_overview,
+            tax_change,
+            tax_withdraw,
+            tax_settings_update,
+            gst_items_missing_hsn,
+            hsn_suggestions,
+            gst_summary,
+            gst_export,
+            gst_mark_filed,
             messages_queue,
             message_open,
             message_mark,

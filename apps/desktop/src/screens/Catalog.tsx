@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatPaise, formatRateBp, type Profile } from "@revisit/core";
-import { api, errorMessage, fieldErrors, type GstMeta, type Item, type Role } from "../api";
+import { api, errorMessage, fieldErrors, type GstMeta, type Item, type MissingHsn, type Role } from "../api";
 import { ImportPanel } from "../catalog/ImportPanel";
 import { ItemFields } from "../catalog/ItemFields";
 import { blankDraft, draftFromInput, draftToInput, type ItemDraft } from "../catalog/itemDraft";
@@ -20,10 +20,13 @@ export function Catalog({ profile, role, intent }: { profile: Profile; role: Rol
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<MissingHsn[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const load = () =>
-    api.catalogList(showInactive).then(setItems, (e) => setError(errorMessage(e)));
+  const load = () => {
+    if (canEdit) api.gstItemsMissingHsn().then(setMissing, () => setMissing([]));
+    return api.catalogList(showInactive).then(setItems, (e) => setError(errorMessage(e)));
+  };
 
   useEffect(() => {
     api.gstMeta().then(setGst);
@@ -91,6 +94,22 @@ export function Catalog({ profile, role, intent }: { profile: Profile; role: Rol
 
       {message && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800" role="status">{message}</p>}
       {error && !editing && <p className="err" role="alert">{error}</p>}
+      {canEdit && missing.length > 0 && !editing && (
+        <section className="space-y-1 rounded-lg border-l-4 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-medium">{t("catalog.missingHsn", { n: missing.length })}</p>
+          <ul className="flex flex-wrap gap-2">
+            {missing.slice(0, 12).map((m) => {
+              const it = items.find((i) => i.id === m.itemId);
+              return (
+                <li key={m.itemId}>
+                  <button className="underline" disabled={!it} onClick={() => it && setEditing({ id: it.id, draft: draftFromInput(it) })}>{m.name}</button>
+                </li>
+              );
+            })}
+            {missing.length > 12 && <li>…</li>}
+          </ul>
+        </section>
+      )}
 
       {importing && (
         <ImportPanel

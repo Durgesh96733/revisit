@@ -461,6 +461,8 @@ fn winback_offer_is_single_use_and_customer_bound() {
         apply_milestone: None,
         offer_code: code,
         extras: Default::default(),
+        buyer: None,
+        place_of_supply: None,
     };
     let p = core.bill_preview(&draft(c, None)).unwrap();
     assert_eq!(p.offers_available.len(), 1);

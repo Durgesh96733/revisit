@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gst-export"
+description = "Enables the gst_export command without any pre-configured scope."
+commands.allow = ["gst_export"]
+
+[[permission]]
+identifier = "deny-gst-export"
+description = "Denies the gst_export command without any pre-configured scope."
+commands.deny = ["gst_export"]

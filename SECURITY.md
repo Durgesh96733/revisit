@@ -92,7 +92,13 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.7a GST
 | # | Item | Status |
 |---|---|---|
-| 51–57 | Tax type, GSTIN, rate snapshots, filed periods, GST switching, export hashes | ⏳ Phase 5b |
+| 51 | Wrong tax type | ✅ CGST+SGST vs IGST is worked out in the backend from the business state and place of supply (from the buyer's GSTIN, or the business state). The screen only shows it. Changing the place of supply is owner-only, needs a reason, and is logged [`place_of_supply_decides_the_tax_type_in_the_backend`] |
+| 52 | Fake or mistyped customer GSTIN | ✅ Format + checksum + state code; the decoded state is shown; own GSTIN refused; bills at or above ₹50,000 (config) remind the owner to check the GSTIN on the GST portal [`place_of_supply_decides_the_tax_type_in_the_backend`] |
+| 53 | Changing tax rates on old bills | ✅ Rate and HSN/SAC are copied onto each bill line, which can't be changed (Phase 3). Old bills also reprint with the GST registration they were issued under, not today's [`switching_gst_starts_a_new_series_and_old_bills_keep_theirs`] |
+| 54 | Editing a filed period | ✅ Filed periods can't be changed or removed (triggers); a database trigger refuses any bill dated inside one; marking is owner-only with the PIN, only for periods that have ended, and logged [`filed_periods_are_locked_and_changed_exports_are_flagged`] |
+| 55 | Hiding sales by switching GST off | ✅ Status/GSTIN changes are owner-only, PIN-confirmed, logged, start today or later (never before the last bill), can't be edited, and start a new bill-number series. A change that hasn't started can be withdrawn; one that has, can't [`switching_gst_starts_a_new_series_and_old_bills_keep_theirs`] |
+| 56 | Mismatched exports | ✅ Every export stores a hash of the bills it covered. If they differ later: a warning to export again (open period) or an error (filed period) [`filed_periods_are_locked_and_changed_exports_are_flagged`] |
+| 57 | Tampered export files | ✅ Files are made fresh from the bills on demand; Revisit never imports its own exports. Export records can't be changed |
 
 ### 9.8 Update & supply chain
 | # | Item | Status |
@@ -101,7 +107,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 49 | Compromised dependency or CI | 🟡 Lockfiles committed and `--locked`/`npm ci` used; `cargo audit` + `npm audit --audit-level=high` in CI; CodeQL (JS/TS, Rust, Actions); every Action pinned to a full commit SHA; `permissions: contents: read` by default; `persist-credentials: false`; release publishing only in the `release` environment on `v*` tags; SBOM + SHA-256 checksums per release; Dependabot. **Remaining:** code signing and updater signing secrets — Phase 6. |
 | 50 | Secrets committed | ✅ gitleaks in CI (full history) and as an optional pre-commit hook; `.gitignore` covers `.env`, keys, DBs, backups; `.env.example` has placeholders only |
 
-## Additional loopholes found in review (Phases 1–5)
+## Additional loopholes found in review (Phases 1–5b)
 
 | ID | Loophole | Fix |
 |---|---|---|
@@ -163,6 +169,13 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | A56 | Very large report ranges freezing the counter | Ranges over 366 days refused |
 | A57 | Appointment double-booking a staff member, or bookings in the past | Overlap check per staff member; past times and dates beyond 180 days refused; cancelling cancels its reminder |
 | A58 | Offer and loyalty reward together on one bill (spec 9.1 #5) | Refused unless the owner allows stacking [`offers_and_loyalty_dont_stack_unless_allowed`] |
+| A59 | Reusing an old bill-number prefix (or CN) for a new GST registration, so new and old bills mix | Refused; the prefix must never have been used, and must fit GST's 16-character limit |
+| A60 | A GST bill for an item with no or a wrong HSN/SAC code | Refused at billing with a plain message. The Catalog uses the same rule (4/6/8 digits, SAC = 6) so an accepted code never blocks a bill later |
+| A61 | Bills made before HSN codes were required blocking GST exports forever | The HSN summary uses the item's current code (with a warning); without one, a fixable error says which item to fix [`bills_made_before_hsn_checks_export_once_the_item_has_a_code`] |
+| A62 | Manager or staff exporting the business's GST data | GST files and the accountant pack are owner-only with a fresh PIN, and logged. Managers can view the summary and checks |
+| A63 | Exporting a return with known problems (gaps, broken bill chain, missing HSN, bad GSTIN, tax type not matching place of supply) | Export refused until fixed; warnings don't block |
+| A64 | The accountant pack leaking if emailed | Optional AES-256 password (8–64 characters); the screen says to send the password separately |
+| A65 | Customer GST details kept after an erase request | Erasing a customer clears their saved GSTIN, name and address on the profile; the copy on past bills stays (tax record) |
 
 ## Known limitations
 
@@ -172,10 +185,11 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
   hash in backups and the weekly owner report (Phase 4/6) so rewrites become
   detectable against an external copy. Use a separate Windows account for
   staff where possible.
+- **GST details of a bill** (place of supply, buyer) are in their own immutable table, not in the bill's hash. They can't be changed through the app or SQL triggers, but someone with the database key could. Same mitigation as the unkeyed chain (external copy, Phase 6).
 - **Bill hash chain is unkeyed** (same limit as the audit log): someone with the DB key could rewrite bills and recompute every hash. The external copy of the chain head (Phase 4/6) covers both.
 - **Opt-out by replying STOP** is not read automatically (no webhooks in v1). Staff record the opt-out in one click; the app says so in the WhatsApp settings.
 - **Unsigned installers** until Phase 6 (see README checksum instructions).
 - **Lock on Windows lock/sleep** not yet wired (Phase 6); idle auto-lock works.
-- `cargo audit` (2026-12-09): 0 vulnerabilities. 11 warnings, all transitive through Tauri: unmaintained crates (chrono, proc-macro-error, unic-*, zbus/zvariant) and one unsound API in `glib`, which is only used by the Linux webview backend and is not in Windows builds. Re-checked by Dependabot and CI.
+- `cargo audit` (2026-12-10): 0 vulnerabilities. 11 warnings, all transitive through Tauri: unmaintained crates (chrono, proc-macro-error, unic-*, zbus/zvariant) and one unsound API in `glib`, which is only used by the Linux webview backend and is not in Windows builds. Re-checked by Dependabot and CI.
 - DPAPI and SQLCipher on Windows are compiled and tested in CI on
   `windows-latest`; development of this phase happened on Linux.

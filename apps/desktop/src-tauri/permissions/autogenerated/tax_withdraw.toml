@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tax-withdraw"
+description = "Enables the tax_withdraw command without any pre-configured scope."
+commands.allow = ["tax_withdraw"]
+
+[[permission]]
+identifier = "deny-tax-withdraw"
+description = "Denies the tax_withdraw command without any pre-configured scope."
+commands.deny = ["tax_withdraw"]
