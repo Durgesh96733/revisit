@@ -535,6 +535,15 @@ impl Core {
         items_missing_hsn(&conn, hsn_min_digits(&tax_settings(&conn)?))
     }
 
+    /// Show the GST menu: registered now, or at any time before (returns
+    /// for those months are still needed after de-registering).
+    pub fn gst_menu(&self) -> AppResult<bool> {
+        self.require(Permission::Billing)?;
+        Ok(registrations(&self.conn())?
+            .iter()
+            .any(|r| r.status != GstStatus::Unregistered))
+    }
+
     /// Reference data (no customer or business data), also used by the
     /// setup wizard before anyone has signed in.
     pub fn hsn_suggestions(&self) -> AppResult<Vec<HsnSuggestion>> {

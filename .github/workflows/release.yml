@@ -16,8 +16,8 @@ jobs:
     env:
       # Git's bundled Perl can't build OpenSSL; use Strawberry Perl.
       OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
-    # No secrets in this job. Code signing and updater signing (Phase 6) run
-    # in the `release` environment only.
+    # No secrets in this job. Code signing and updater signing run in the
+    # `publish` job, in the protected `release` environment only.
     strategy:
       fail-fast: true
       matrix:
@@ -70,6 +70,11 @@ jobs:
     environment: release
     permissions:
       contents: write # create the GitHub release
+    env:
+      # Optional secrets. Without them the release is still made: unsigned
+      # installers (README explains checksum checks) and no update feed.
+      HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +84,43 @@ jobs:
           pattern: installer-*
           path: dist
           merge-multiple: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Updater key and public key must match
+        run: |
+          if [ -s apps/desktop/src-tauri/updater-key.pub ] && [ "$HAS_UPDATER_KEY" != "true" ]; then
+            echo "::error::The app expects signed updates (updater-key.pub is set) but TAURI_SIGNING_PRIVATE_KEY is missing."
+            exit 1
+          fi
+      - name: Code-sign installers (Authenticode)
+        if: env.HAS_CERT == 'true'
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osslsigncode
+          umask 077
+          echo "$WINDOWS_CERT_PFX_BASE64" | base64 -d > "$RUNNER_TEMP/cert.pfx"
+          for f in dist/*.exe; do
+            osslsigncode sign -pkcs12 "$RUNNER_TEMP/cert.pfx" -pass "$WINDOWS_CERT_PASSWORD" \
+              -n "Revisit" -h sha256 -ts http://timestamp.digicert.com -in "$f" -out "$f.signed"
+            mv "$f.signed" "$f"
+          done
+          rm -f "$RUNNER_TEMP/cert.pfx"
+      - name: Sign updates and write update feeds
+        if: env.HAS_UPDATER_KEY == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          for f in dist/Revisit-*-Setup-"$ver".exe; do
+            npx tauri signer sign --app-version "$ver" "$f"
+          done
+          node scripts/updater-manifest.mjs "$GITHUB_REF_NAME" dist
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
@@ -88,6 +130,9 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum *.exe revisit-sbom.spdx.json > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: No key material in the release folder
+        run: |
+          if ls dist | grep -Eiq '\.(key|pfx|p12|pem)$'; then echo "::error::key material in dist"; exit 1; fi
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: dist/*

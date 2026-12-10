@@ -34,6 +34,8 @@ pub enum AppError {
     BusinessTypeMismatch,
     #[error("This data was created by a newer version of Revisit. Please update the app.")]
     SchemaTooNew,
+    #[error("Your data file is damaged. Restore your latest backup with your Recovery Key.")]
+    DbCorrupt,
     #[error("Another copy of Revisit is already running.")]
     AlreadyRunning,
     #[error("Please re-enter your PIN to continue.")]
@@ -65,6 +67,7 @@ impl AppError {
             AppError::NotSetUp => "not_set_up",
             AppError::BadKey => "bad_key",
             AppError::KeyMissing => "key_missing",
+            AppError::DbCorrupt => "db_corrupt",
             AppError::BusinessTypeMismatch => "business_type_mismatch",
             AppError::SchemaTooNew => "schema_too_new",
             AppError::AlreadyRunning => "already_running",

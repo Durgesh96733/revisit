@@ -4,6 +4,7 @@ import { api, errorMessage, type AuditReport, type BillingSettings, type CloudCo
 import { t } from "../i18n";
 import { useReauth } from "../components/Reauth";
 import { TaxSection } from "./TaxSection";
+import { BackupSection } from "./BackupSection";
 import type { TaxOverview } from "../api";
 
 export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged: () => void }) {
@@ -89,6 +90,7 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
         </form>
       </section>
 
+      <BackupSection run={run} note={(m) => setNote(m)} onRestored={() => { setNote(t("restore.done")); onChanged(); }} />
       {billing && (
         <BillingSection
           value={billing}

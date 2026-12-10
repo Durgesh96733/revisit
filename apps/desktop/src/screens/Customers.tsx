@@ -10,6 +10,7 @@ import {
   type CustomerProfile,
   type CustomerRow,
   type CustomerStatus,
+  type DuplicatePair,
   type Membership,
   type Role,
 } from "../api";
@@ -49,6 +50,7 @@ export function Customers({ role, initial, title }: { role: Role; initial?: numb
   return (
     <div className={`grid gap-4 ${open !== null ? "xl:grid-cols-[minmax(0,1fr)_28rem]" : ""}`}>
       <section className="card space-y-3">
+        {role === "owner" && <Duplicates onMerged={load} />}
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold">{title}</h1>
           <input className="input w-64" placeholder={t("cust.search")} aria-label={t("cust.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -258,6 +260,7 @@ function Profile({ id, role, onChanged, onClose }: { id: number; role: Role; onC
         </ul>
       </details>
 
+      {role === "owner" && <MergeInto id={id} name={p.name} guard={guard} onMerged={onChanged} />}
       {role === "owner" && (
         <div className="border-t border-slate-200 pt-3 dark:border-slate-700">
           {erasing ? (
@@ -310,6 +313,68 @@ function Memberships({ customerId, canPause }: { customerId: number; canPause: b
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Owner: likely duplicates (same name, different numbers). Nothing is
+ * merged without the owner choosing which record to keep. */
+function Duplicates({ onMerged }: { onMerged: () => void }) {
+  const [pairs, setPairs] = useState<DuplicatePair[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { guard, dialog } = useReauth();
+  const load = () => guard(async () => setPairs(await api.customerDuplicates())).catch((e) => setError(errorMessage(e)));
+  const merge = (keep: number, remove: number) =>
+    guard(async () => { await api.customerMerge(keep, remove); setPairs(await api.customerDuplicates()); onMerged(); }).catch((e) => setError(errorMessage(e)));
+  const who = (c: DuplicatePair["a"]) => `${c.name} · ${c.phone.replace("+91", "")} · ${t("cust.dupVisits", { n: c.visits })}`;
+  return (
+    <div className="text-sm">
+      {dialog}
+      {pairs === null ? (
+        <button className="underline" onClick={load}>{t("cust.findDuplicates")}</button>
+      ) : (
+        <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
+          <div className="font-medium">{pairs.length ? t("cust.duplicatesFound", { n: pairs.length }) : t("cust.noDuplicates")}</div>
+          {error && <p className="err">{error}</p>}
+          {pairs.map((d) => (
+            <div key={`${d.a.id}-${d.b.id}`} className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+              <span className="flex-1">{who(d.a)}<br />{who(d.b)}</span>
+              <button className="btn-ghost" onClick={() => merge(d.a.id, d.b.id)}>{t("cust.keep", { name: d.a.phone.slice(-4) })}</button>
+              <button className="btn-ghost" onClick={() => merge(d.b.id, d.a.id)}>{t("cust.keep", { name: d.b.phone.slice(-4) })}</button>
+            </div>
+          ))}
+          <p className="text-xs text-slate-500">{t("cust.mergeHint")}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Owner: merge another record (found by its mobile number) into this one. */
+function MergeInto({ id, name, guard, onMerged }: { id: number; name: string; guard: (a: () => Promise<void>) => Promise<void>; onMerged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [other, setOther] = useState<{ id: number; name: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const digits = phone.replace(/\D/g, "");
+    if (digits.length < 10) return setOther(null);
+    api.customerLookup(digits.slice(-10)).then((c) => setOther(c && c.id !== id ? { id: c.id, name: c.name } : null), () => setOther(null));
+  }, [phone, id]);
+  if (!open) return <button className="text-sm underline" onClick={() => setOpen(true)}>{t("cust.mergeOpen")}</button>;
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+      <label className="block">{t("cust.mergePhone")}
+        <input className="input" inputMode="tel" maxLength={16} value={phone} onChange={(e) => setPhone(e.target.value)} />
+      </label>
+      {other && <p>{t("cust.mergeConfirm", { other: other.name, name })}</p>}
+      {error && <p className="err">{error}</p>}
+      <div className="flex gap-2">
+        <button className="btn-primary" disabled={!other} onClick={() => other && guard(async () => { await api.customerMerge(id, other.id); setOpen(false); setPhone(""); onMerged(); }).catch((e) => setError(errorMessage(e)))}>
+          {t("cust.mergeBtn")}
+        </button>
+        <button className="btn-ghost" onClick={() => setOpen(false)}>{t("approve.cancel")}</button>
+      </div>
     </div>
   );
 }

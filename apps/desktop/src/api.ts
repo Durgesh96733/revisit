@@ -13,6 +13,8 @@ export interface AppStatus {
   session: SessionInfo | null;
   idle_timeout_secs: number;
   audit_ok: boolean;
+  backup_folder_set: boolean;
+  backup_overdue: boolean;
 }
 export type StatusOut = ({ state: "ready" } & AppStatus) | { state: "fatal"; code: string; message: string };
 export interface UserSummary { id: number; name: string; role: Role; active: boolean }
@@ -205,6 +207,16 @@ export interface GstSummary {
   filed: boolean; canFile: boolean; filings: { from: string; to: string; filedAt: number }[];
 }
 export type GstExportKind = "gstr1Json" | "gstr1Xlsx" | "gstr3b" | "registers" | "pack";
+
+// Phase 6: backups, restore, merge, updates
+export interface BackupStatus { folder: string | null; lastOkAt: number | null; lastError: string | null; overdue: boolean; retentionYears: number }
+export interface BackupSummary {
+  createdAt: number; createdDate: string; schemaVersion: number; appVersion: string; businessName: string;
+  bills: number; customers: number; lastBillDate: string | null;
+}
+export interface DuplicatePair { a: DupCustomer; b: DupCustomer }
+export interface DupCustomer { id: number; name: string; phone: string; visits: number }
+export interface UpdateInfo { enabled: boolean; current: string; available: string | null; notes: string | null }
 export interface UpiQr { link: string; size: number; modules: boolean[] }
 export interface ParkedBill { id: number; label: string; createdAt: number; draft: unknown }
 export interface Closing {
@@ -441,6 +453,19 @@ export const api = {
   gstSummary: (from: string, to: string) => invoke<GstSummary>("gst_summary", { from, to }),
   gstExport: (kind: GstExportKind, from: string, to: string, password: string | null) => invoke<boolean>("gst_export", { kind, from, to, password }),
   gstMarkFiled: (from: string, to: string) => invoke<void>("gst_mark_filed", { from, to }),
+  gstMenu: () => invoke<boolean>("gst_menu"),
+  backupStatus: () => invoke<BackupStatus>("backup_status"),
+  backupChooseFolder: () => invoke<BackupStatus | null>("backup_choose_folder"),
+  backupNow: () => invoke<string>("backup_now"),
+  backupSetRetention: (years: number) => invoke<BackupStatus>("backup_set_retention", { years }),
+  backupPickFile: () => invoke<{ name: string; bytes: number } | null>("backup_pick_file"),
+  backupInspect: (recoveryKey: string) => invoke<BackupSummary>("backup_inspect", { recoveryKey }),
+  backupRestore: (recoveryKey: string) => invoke<BackupSummary>("backup_restore", { recoveryKey }),
+  setAsideUnreadable: () => invoke<void>("app_set_aside_unreadable"),
+  customerDuplicates: () => invoke<DuplicatePair[]>("customer_duplicates"),
+  customerMerge: (keep: number, remove: number) => invoke<CustomerSummary>("customer_merge", { keep, remove }),
+  updateCheck: () => invoke<UpdateInfo>("update_check"),
+  updateInstall: () => invoke<void>("update_install"),
 };
 
 /** Field-level errors from an API error, keyed by field name. */

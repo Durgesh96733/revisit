@@ -39,18 +39,18 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 12 | Brute force on PIN | ✅ 5 free attempts, then 30 s lockout doubling to 1 h; held in DB and a monotonic in-memory clock; every failure and lockout audited; owner shown lockout count at next sign-in [`lockout_after_five_failures_and_owner_is_told`, `lockout_schedule`] |
 | 13 | Forgotten owner PIN | ✅ Reset only with the 120-bit Recovery Key (Argon2id verifier); rate-limited; audited. No master password or backdoor exists anywhere in the code [`owner_pin_reset_only_with_recovery_key`, `recovery_attempts_are_rate_limited`] |
 | 14 | Role checks only in UI | ✅ Every privileged method calls `Core::require(Permission)`; denials audited [`staff_session_is_denied_privileged_commands`, `manager_cannot_manage_users_or_security`, `signed_out_calls_are_rejected`] |
-| 15 | Unattended counter | 🟡 Backend idle auto-lock (default 5 min, owner-configurable 1–60) ✅ [`idle_session_expires`]; sensitive actions re-ask PIN (5-minute window) ✅ [`owner_needs_fresh_pin_for_sensitive_actions…`]. **Remaining:** lock on Windows lock/sleep (WTS session notifications) — Phase 6. |
+| 15 | Unattended counter | ✅ Backend idle auto-lock (default 5 min, owner-configurable 1–60) [`idle_session_expires`]; sensitive actions re-ask the PIN (5-minute window) [`owner_needs_fresh_pin_for_sensitive_actions…`]; everyone is signed out when Windows is locked (input desktop check) or the PC wakes from sleep (missed-tick check). |
 | 16 | Session confusion on user switch | ✅ Sign-in clears the previous session and elevation in the backend; UI remounts all screens on every sign-in/out [`switching_user_drops_previous_session_and_elevation`] |
 
 ### 9.3 Data at rest
 | # | Item | Status |
 |---|---|---|
 | 17 | DB file copied | ✅ SQLCipher 4 (AES-256, HMAC per page) with a random 256-bit key; key protected with Windows DPAPI (current user + app entropy), never written in plaintext; startup refuses to run if SQLCipher isn't linked [`db_file_is_unreadable_without_key`, Windows CI: `dpapi_roundtrip_and_tamper_detection`] |
-| 18 | Backups leaking data | 🟡 Backup key is derived from the Recovery Key (Argon2id) at setup and stored inside the encrypted DB [`backup_key_is_derived_from_recovery_key`]. Backup file format with AEAD — Phase 6. |
-| 19 | Restoring malicious/wrong backup | ⏳ Phase 6 |
+| 18 | Backups leaking data | ✅ Whole-DB backups encrypted with XChaCha20-Poly1305 under a key derived from the Recovery Key (Argon2id, per-install salt); header authenticated as AAD; plaintext only ever in memory (`sqlcipher_export` to an in-memory DB). Files contain no readable names [`restore_on_a_new_computer_with_the_recovery_key`]. |
+| 19 | Restoring malicious/wrong backup | ✅ Checked before anything is replaced: magic, format version, header + body authenticated (wrong key, tampering and truncation all fail), integrity check, business type (header and data), schema not newer, setup complete. The current DB is kept as a rollback copy; on any failure the old file is put back. Restoring needs the Recovery Key and, on a set-up shop, the owner with a fresh PIN; key attempts share the recovery lockout [`wrong_damaged_or_foreign_backups_are_refused`, `only_the_owner_with_a_fresh_pin_manages_backups_on_a_set_up_shop`]. |
 | 20 | Temp files and exports | ✅ Exports are built in memory and written only where the user chooses in the Save dialog; no temp files. Role and PIN are checked before the dialog opens. Every export is in the activity log [`reports_and_safe_exports`]. |
 | 21 | Logs leaking personal data | 🟡 No file logging exists; UI errors never include internals [`internal_errors_are_not_shown_to_ui`]; audit details reject personal-data keys [`audit_rejects_personal_data_keys`]. Rotated log files — Phase 7. |
-| 22 | Uninstall | ⏳ Phase 6 (`KeyStore::delete` ready) |
+| 22 | Uninstall | ✅ The uninstaller asks whether to delete the application data (off by default). If ticked, the encrypted DB and its DPAPI-protected key go with the data folder (crypto-erase: copies of the DB become unreadable) and an NSIS hook removes the WhatsApp token from Credential Manager. The guides remind owners to keep backups for the tax retention period. |
 
 ### 9.4 Desktop app / webview attack surface
 | # | Item | Status |
@@ -63,16 +63,16 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 28 | Malicious import files | ✅ CSV/pasted rows: 1 MB / 2,000-row / 200-char-cell limits, strict known columns, typed parsing (integer paise, basis points), formula-looking cells rejected, every row validated with per-row reasons; bad rows are never imported, and imports are re-validated on save [`csv_bad_rows_are_reported_not_imported`, `bad_import_rows_are_reported_not_imported`, `import_limits_and_headers`]. Logo: type sniffed from content (PNG/JPEG only), 2 MB cap, decoder dimension/memory limits, resized and re-encoded to a fresh PNG (strips metadata and appended payloads) [`logo_is_sniffed_capped_and_reencoded`]. |
 | 29 | CSV/Excel formula injection | 🟡 Text starting with `=`, `+`, `-`, `@`, tab or CR is refused in item names, categories and imports, so it never enters the DB. Exports also escape every text cell that could start a formula (`= + - @ tab CR | %` get a leading `'`); Excel files write text as text, never formulas [`formulas_are_neutralized_in_csv`, `reports_and_safe_exports`]. ✅ |
 | 30 | PDF/print injection | ✅ Receipts are rendered by React from typed data (all text escaped; no HTML strings); no PDF library is bundled — "Save as PDF" uses Windows' built-in printer. Customer phone is masked to the last 4 digits on printouts [`billing.test.tsx`] |
-| 31 | DLL hijacking / installer | 🟡 Per-user NSIS install, no admin; downgrades disabled [`check-security-config`]. Code signing — Phase 6. |
+| 31 | DLL hijacking / installer | 🟡 Per-user NSIS install, no admin; downgrades disabled [`check-security-config`]. Authenticode signing runs in the release job once a certificate is added as a secret; until then README checksum instructions. |
 | 32 | Single instance | ✅ Tauri single-instance plugin focuses the first window; plus an exclusive OS file lock in the data directory so the DB can never be opened twice [`second_instance_is_refused`] |
 
 ### 9.5 Database integrity
 | # | Item | Status |
 |---|---|---|
 | 33 | SQL injection | ✅ (for current code) All queries parameterised; no dynamic SQL. Sort-key allow-lists arrive with list screens (Phase 3+). |
-| 34 | Crash mid-save | 🟡 WAL + `synchronous=FULL`; each change and its audit entry share one transaction. Startup integrity check + restore prompt — Phase 6. |
+| 34 | Crash mid-save | ✅ WAL + `synchronous=FULL`; each change and its audit entry share one transaction. `PRAGMA quick_check` at every start; a damaged file gives a clear screen with "Restore from a backup" (the damaged file is moved aside, never deleted) [`damaged_database_or_lost_key_can_be_recovered_from_a_backup`]. |
 | 35 | Audit log tampering | ✅ Append-only (SQL triggers block UPDATE/DELETE), SHA-256 hash chain with length-prefixed fields, plus a stored chain head to detect tail truncation; verified at startup (owner warned) and on demand in Settings [`audit_log_is_append_only`, `audit_tampering_is_detected`, `audit_tail_truncation_is_detected`] |
-| 36 | Migrations | ✅ Versioned, each in its own transaction, checksums of applied migrations verified at every start, newer-schema DBs refused [`migrations_are_idempotent_and_refuse_newer_schema`]. Backup-before-migrate — Phase 6. |
+| 36 | Migrations | ✅ Versioned, each in its own transaction, checksums of applied migrations verified at every start, newer-schema DBs refused [`migrations_are_idempotent_and_refuse_newer_schema`]. An encrypted backup is written to the app folder before upgrading existing data (last 5 kept) [`a_copy_is_made_before_upgrading_and_it_opens_with_the_recovery_key`]. |
 
 ### 9.6 Messaging
 | # | Item | Status |
@@ -87,7 +87,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.7 Privacy & legal (India)
 | # | Item | Status |
 |---|---|---|
-| 43–47 | Consent records, minimisation, erasure, privacy notice, compliance notes | ✅ **43:** consent is opt-in and every change is an immutable consent record (wording version, time, staff member, source), shown on the profile. **44:** only mobile and name are required. **45:** owner-only, PIN-confirmed "Erase customer" removes name, number, dates, notes and message text; bill amounts stay; logged [`erase_customer_keeps_tax_records_but_no_personal_data`]. The tax-record retention period setting arrives with backups (Phase 6). **46:** `docs/privacy-notice.md`. **47:** `docs/compliance.md` (makes no claim of compliance). |
+| 43–47 | Consent records, minimisation, erasure, privacy notice, compliance notes | ✅ **43:** consent is opt-in and every change is an immutable consent record (wording version, time, staff member, source), shown on the profile. **44:** only mobile and name are required. **45:** owner-only, PIN-confirmed "Erase customer" removes name, number, dates, notes and message text; bill amounts stay; logged [`erase_customer_keeps_tax_records_but_no_personal_data`]. Revisit never deletes bills; the tax-record retention period (default 8 years) is a setting under Backups and shown in the guides. **46:** `docs/privacy-notice.md`. **47:** `docs/compliance.md` (makes no claim of compliance). |
 
 ### 9.7a GST
 | # | Item | Status |
@@ -103,11 +103,11 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.8 Update & supply chain
 | # | Item | Status |
 |---|---|---|
-| 48 | Malicious update | ⏳ Phase 6 (updater not included yet, so nothing can be pushed to installs) |
-| 49 | Compromised dependency or CI | 🟡 Lockfiles committed and `--locked`/`npm ci` used; `cargo audit` + `npm audit --audit-level=high` in CI; CodeQL (JS/TS, Rust, Actions); every Action pinned to a full commit SHA; `permissions: contents: read` by default; `persist-credentials: false`; release publishing only in the `release` environment on `v*` tags; SBOM + SHA-256 checksums per release; Dependabot. **Remaining:** code signing and updater signing secrets — Phase 6. |
+| 48 | Malicious update | ✅ Tauri updater with the public key compiled in; private key only in the `release` environment secret. HTTPS only, no downgrades, and `requireSignedVersion` (the signature must carry the version it was signed for — blocks replaying an old signed installer as "new"). One feed per business type, and the download URL must be for this business's installer. Offered to the owner, never forced; owner + fresh PIN; backup before installing. No updater JS permissions are granted to the webview. Disabled until the update key is set up (`docs/RELEASING.md`). |
+| 49 | Compromised dependency or CI | 🟡 Lockfiles committed and `--locked`/`npm ci` used; `cargo audit` + `npm audit --audit-level=high` in CI; CodeQL (JS/TS, Rust, Actions); every Action pinned to a full commit SHA; `permissions: contents: read` by default; `persist-credentials: false`; release publishing only in the `release` environment on `v*` tags; SBOM + SHA-256 checksums per release; Dependabot. Release signing (Authenticode, updater) runs only in the `release` environment job, from secrets; no key material can enter the release folder (checked). |
 | 50 | Secrets committed | ✅ gitleaks in CI (full history) and as an optional pre-commit hook; `.gitignore` covers `.env`, keys, DBs, backups; `.env.example` has placeholders only |
 
-## Additional loopholes found in review (Phases 1–5b)
+## Additional loopholes found in review (Phases 1–6)
 
 | ID | Loophole | Fix |
 |---|---|---|
@@ -176,20 +176,32 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | A63 | Exporting a return with known problems (gaps, broken bill chain, missing HSN, bad GSTIN, tax type not matching place of supply) | Export refused until fixed; warnings don't block |
 | A64 | The accountant pack leaking if emailed | Optional AES-256 password (8–64 characters); the screen says to send the password separately |
 | A65 | Customer GST details kept after an erase request | Erasing a customer clears their saved GSTIN, name and address on the profile; the copy on past bills stays (tax record) |
+| A66 | A backup restored into another business type's app, or a newer-version backup into an older app | Refused before anything changes (header and data both checked) [`wrong_damaged_or_foreign_backups_are_refused`] |
+| A67 | Restoring someone else's backup on a shop's computer to take it over | Needs that backup's Recovery Key and, on a set-up shop, the owner's fresh PIN; logged |
+| A68 | Guessing the Recovery Key through the restore screen | Shares the recovery lockout (3 free tries, then growing waits); offline guessing is infeasible (120-bit key, Argon2id) |
+| A69 | Backup folder picked from a crafted path, or backups overwriting other files | Folder comes from the OS dialog only, is canonicalised and write-tested; file names are generated by the app; pruning only touches this business's `.rvbk` files [`daily_backups_run_once_a_day_and_keep_the_last_30`] |
+| A70 | A half-written backup on a full or removed USB drive mistaken for a good one | Written to a temporary file, synced, then renamed; a failure is shown ("Is the USB drive plugged in?") and the overdue reminder stays |
+| A71 | A Salon install updated with another business's build | Separate feed per type, URL check before install, separate app identifiers |
+| A72 | Merging customers to hide or move sales | Owner-only with a fresh PIN, logged; bills never move and still verify [`owner_merges_duplicate_customers_without_touching_bills`] |
+| A73 | Lost machine key (Windows reinstalled) treated as a reason to start empty | The app refuses to create a new key over existing data; the screen offers restore, the unreadable file is moved aside, never deleted |
 
 ## Known limitations
 
 - **Same-user malware.** Anything running as the shop's Windows user can ask
   DPAPI for the DB key. It could then rewrite the audit log and recompute the
-  (unkeyed) hash chain consistently. Mitigation planned: include the chain head
-  hash in backups and the weekly owner report (Phase 4/6) so rewrites become
-  detectable against an external copy. Use a separate Windows account for
-  staff where possible.
-- **GST details of a bill** (place of supply, buyer) are in their own immutable table, not in the bill's hash. They can't be changed through the app or SQL triggers, but someone with the database key could. Same mitigation as the unkeyed chain (external copy, Phase 6).
-- **Bill hash chain is unkeyed** (same limit as the audit log): someone with the DB key could rewrite bills and recompute every hash. The external copy of the chain head (Phase 4/6) covers both.
+  (unkeyed) hash chain consistently. Partial mitigation: daily backups on a
+  separate drive are external copies of both chains, so a rewrite of older
+  records shows up when compared with an earlier backup; an in-app
+  "compare with backup" check is planned for the Phase 7 review. Use a
+  separate Windows account for staff where possible.
+- **GST details of a bill** (place of supply, buyer) are in their own immutable table, not in the bill's hash. They can't be changed through the app or SQL triggers, but someone with the database key could. Same mitigation as the unkeyed chain.
+- **Bill hash chain is unkeyed** (same limit as the audit log): someone with the DB key could rewrite bills and recompute every hash. Backups on another drive are the external copy (see above).
 - **Opt-out by replying STOP** is not read automatically (no webhooks in v1). Staff record the opt-out in one click; the app says so in the WhatsApp settings.
-- **Unsigned installers** until Phase 6 (see README checksum instructions).
-- **Lock on Windows lock/sleep** not yet wired (Phase 6); idle auto-lock works.
+- **Unsigned installers** until a code-signing certificate is bought (README checksum instructions; the release job signs automatically once it's added).
+- **Automatic updates** are off until the update signing key is created (`docs/RELEASING.md`).
+- **Backups protect against loss, not against the Recovery Key leaking:** anyone with a backup file *and* the Recovery Key can open it. Keep the key away from the computer and the backup drive.
+- **Merged customers' bills stay on the old record** (bills are immutable); they're counted for the kept customer, and the old record holds no personal data.
+- **Windows-lock detection** uses the input-desktop check, polled every 2 s; switching users by other means may not be detected (idle lock still applies).
 - `cargo audit` (2026-12-10): 0 vulnerabilities. 11 warnings, all transitive through Tauri: unmaintained crates (chrono, proc-macro-error, unic-*, zbus/zvariant) and one unsound API in `glib`, which is only used by the Linux webview backend and is not in Windows builds. Re-checked by Dependabot and CI.
 - DPAPI and SQLCipher on Windows are compiled and tested in CI on
   `windows-latest`; development of this phase happened on Linux.

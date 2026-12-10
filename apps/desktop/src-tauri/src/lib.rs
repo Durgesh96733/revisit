@@ -5,6 +5,7 @@
 mod cloud;
 mod files;
 mod keys;
+mod maint;
 
 use revisit_core::app::{AppStatus, LoginResult, OwnerSetupChallenge, SessionInfo, UserSummary};
 use revisit_core::audit::AuditReport;
@@ -69,14 +70,24 @@ struct MessagingInfo {
     cloud: Option<CloudConfig>,
 }
 
+/// The open core, or why it couldn't be opened. Replaceable so a damaged
+/// or unreadable database can be set aside and a backup restored.
 struct AppCore {
+    slot: std::sync::RwLock<CoreSlot>,
+    data_dir: Option<std::path::PathBuf>,
+}
+
+struct CoreSlot {
     core: Option<Arc<Core>>,
     open_error: Option<(&'static str, String)>,
 }
 
 impl AppCore {
     fn get(&self) -> AppResult<Arc<Core>> {
-        self.core
+        self.slot
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .core
             .clone()
             .ok_or_else(|| AppError::Internal("core not open".into()))
     }
@@ -103,7 +114,8 @@ enum StatusOut {
 
 #[tauri::command]
 fn app_status(state: tauri::State<'_, AppCore>) -> StatusOut {
-    match (&state.core, &state.open_error) {
+    let slot = state.slot.read().unwrap_or_else(|p| p.into_inner());
+    match (&slot.core, &slot.open_error) {
         (Some(c), _) => match c.status() {
             Ok(s) => StatusOut::Ready(s),
             Err(e) => StatusOut::Fatal {
@@ -962,26 +974,32 @@ fn is_app_url(url: &Url) -> bool {
     }
 }
 
-fn open_core(app: &tauri::App) -> AppCore {
+pub(crate) fn open_slot(dir: Option<&std::path::Path>) -> CoreSlot {
     let business = BusinessType::parse(BUSINESS_TYPE).expect("checked in build.rs");
-    let result = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| AppError::Internal("no data dir".into()))
+    let result = dir
+        .ok_or_else(|| AppError::Internal("no data dir".into()))
         .and_then(|dir| {
-            std::fs::create_dir_all(&dir)?;
-            let keys = keys::key_store(&dir);
-            Core::open(&dir, keys.as_ref(), business)
+            std::fs::create_dir_all(dir)?;
+            let keys = keys::key_store(dir);
+            Core::open(dir, keys.as_ref(), business)
         });
     match result {
-        Ok(core) => AppCore {
+        Ok(core) => CoreSlot {
             core: Some(Arc::new(core)),
             open_error: None,
         },
-        Err(e) => AppCore {
+        Err(e) => CoreSlot {
             core: None,
             open_error: Some((e.code(), e.to_string())),
         },
+    }
+}
+
+fn open_core(app: &tauri::App) -> AppCore {
+    let data_dir = app.path().app_local_data_dir().ok();
+    AppCore {
+        slot: std::sync::RwLock::new(open_slot(data_dir.as_deref())),
+        data_dir,
     }
 }
 
@@ -997,6 +1015,12 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        // Signed updates; only our own Rust commands use it (no JS access).
+        .plugin(
+            tauri_plugin_updater::Builder::new()
+                .pubkey(maint::UPDATER_PUBKEY.trim())
+                .build(),
+        )
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("nav-guard")
                 .on_navigation(|_webview, url| is_app_url(url))
@@ -1005,6 +1029,8 @@ pub fn run() {
         .setup(|app| {
             let state = open_core(app);
             app.manage(state);
+            app.manage(maint::PickedBackup::default());
+            maint::spawn_watchers(app.handle());
             app.manage(Messaging {
                 secrets: Arc::from(cloud::secret_store(&app.config().identifier)),
                 transport: Arc::new(cloud::GraphTransport::new()),
@@ -1097,6 +1123,19 @@ pub fn run() {
             gst_summary,
             gst_export,
             gst_mark_filed,
+            maint::backup_status,
+            maint::backup_choose_folder,
+            maint::backup_now,
+            maint::backup_set_retention,
+            maint::backup_pick_file,
+            maint::backup_inspect,
+            maint::backup_restore,
+            maint::app_set_aside_unreadable,
+            maint::customer_duplicates,
+            maint::customer_merge,
+            maint::gst_menu,
+            maint::update_check,
+            maint::update_install,
             messages_queue,
             message_open,
             message_mark,

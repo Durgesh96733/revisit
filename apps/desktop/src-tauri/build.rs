@@ -86,6 +86,19 @@ const COMMANDS: &[&str] = &[
     "gst_summary",
     "gst_export",
     "gst_mark_filed",
+    "backup_status",
+    "backup_choose_folder",
+    "backup_now",
+    "backup_set_retention",
+    "backup_pick_file",
+    "backup_inspect",
+    "backup_restore",
+    "app_set_aside_unreadable",
+    "customer_duplicates",
+    "customer_merge",
+    "gst_menu",
+    "update_check",
+    "update_install",
     "messages_queue",
     "message_open",
     "message_mark",
@@ -108,6 +121,7 @@ const COMMANDS: &[&str] = &[
 
 fn main() {
     println!("cargo:rerun-if-env-changed=REVISIT_BUSINESS_TYPE");
+    println!("cargo:rerun-if-changed=updater-key.pub");
     let profile = std::env::var("PROFILE").unwrap_or_default();
     let bt = match std::env::var("REVISIT_BUSINESS_TYPE") {
         Ok(v) => v,

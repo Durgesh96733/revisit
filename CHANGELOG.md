@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Phase 6 — Backups, restore, updates, signing, docs
+- Encrypted backups (Recovery Key protected): daily to a folder you choose (USB or OneDrive), last 30 kept, "Back up now", and a reminder when there's no backup for 3 days.
+- Restore on a new computer from the first screen, or from Settings; shows what's in the backup before replacing anything and keeps the old data as a rollback copy.
+- A damaged data file or a lost computer key now leads to "Restore from a backup" instead of a dead end; nothing is deleted.
+- An automatic backup before upgrading data and before installing an update.
+- Signed updates, offered to the owner (never forced), one update feed per business type.
+- Signs everyone out when Windows is locked or the computer sleeps.
+- Uninstall asks whether to delete data; if yes, the WhatsApp token is removed too.
+- Owner can find and merge duplicate customers; bills stay untouched and still count.
+- Tax-record retention setting (default 8 years).
+- GST menu stays available after de-registering (for the last returns).
+- User guide for each business, release guide for the maintainer, README updates; optional code signing in the release pipeline.
+
 ### Phase 5b — GST
 - Settings → Tax: change GST status or GSTIN from a date (owner, PIN). A new bill-number prefix starts then; old bills keep theirs and reprint exactly as issued. A change that hasn't started can be cancelled.
 - GST tax invoice with every required field: GSTINs, state, place of supply, HSN/SAC per line, CGST+SGST or IGST, totals by rate, amount in words, reverse-charge line, authorised signatory.

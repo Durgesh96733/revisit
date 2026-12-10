@@ -18,6 +18,7 @@ import { MyDay, Reports } from "./screens/Reports";
 import { Appointments } from "./screens/Appointments";
 import { Stock } from "./screens/Stock";
 import { Gst } from "./screens/Gst";
+import { RestoreFlow } from "./components/Restore";
 
 type Page = "billing" | "checkin" | "bills" | "messages" | "customers" | "retention" | "day" | "catalog" | "settings" | "reports" | "appointments" | "stock" | "gst";
 const HEARTBEAT_MS = 30_000;
@@ -26,6 +27,9 @@ const POLL_MS = 10_000;
 export function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
+  const [fatalCode, setFatalCode] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [updateNote, setUpdateNote] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [recovering, setRecovering] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -42,14 +46,26 @@ export function App() {
   // the page changes, e.g. after a change in Settings → Tax).
   useEffect(() => {
     if (!signedIn_) return;
-    api.businessDetails().then((b) => setGstOn(!!b && b.gstStatus !== "unregistered"), () => setGstOn(false));
+    api.gstMenu().then(setGstOn, () => setGstOn(false));
   }, [signedIn_, page]);
+  // Owner: is a newer version out? Checked once per sign-in; never installed
+  // without the owner pressing Install in Settings.
+  const isOwnerNow = status?.session?.role === "owner";
+  useEffect(() => {
+    if (!isOwnerNow) return setUpdateNote(null);
+    api.updateCheck().then((u) => setUpdateNote(u.available), () => {});
+  }, [isOwnerNow]);
   const lastBeat = useRef(0);
 
   const refresh = useCallback(async () => {
     try {
       const s = await api.status();
-      if (s.state === "fatal") return setFatal(s.message);
+      if (s.state === "fatal") {
+        setFatalCode(s.code);
+        return setFatal(s.message);
+      }
+      setFatal(null);
+      setFatalCode(null);
       setStatus((prev) => {
         if (prev?.session && !s.session) {
           setSessionKey((k) => k + 1); // auto-locked by backend
@@ -114,16 +130,45 @@ export function App() {
   };
 
   if (fatal) {
+    const recoverable = fatalCode === "key_missing" || fatalCode === "db_corrupt" || fatalCode === "bad_key";
     return (
-      <div className="card mx-auto mt-16 max-w-xl">
-        <h1 className="mb-2 text-xl font-semibold">{t("app.fatalTitle")}</h1>
+      <div className="card mx-auto mt-16 max-w-xl space-y-3">
+        <h1 className="text-xl font-semibold">{t("app.fatalTitle")}</h1>
         <p>{fatal}</p>
+        {recoverable && (
+          <>
+            <p className="text-sm text-slate-600 dark:text-slate-300">{t("restore.fatalHint")}</p>
+            <button
+              className="btn-primary"
+              onClick={() => api.setAsideUnreadable().then(() => { setRestoring(true); refresh(); }, (e) => setFatal(errorMessage(e)))}
+            >
+              {t("restore.fromBackup")}
+            </button>
+          </>
+        )}
       </div>
     );
   }
   if (!status || !profile) return <p className="p-8">{t("app.loading")}</p>;
 
-  if (!status.setup_complete) return <Wizard profile={profile} onDone={refresh} />;
+  if (!status.setup_complete && restoring) {
+    return (
+      <div className="card mx-auto mt-16 max-w-xl">
+        <RestoreFlow replacing={false} onCancel={() => setRestoring(false)} onDone={() => { setRestoring(false); setNotice(t("restore.done")); refresh(); }} />
+      </div>
+    );
+  }
+  if (!status.setup_complete) {
+    return (
+      <>
+        <p className="mx-auto mt-4 max-w-3xl text-right text-sm">
+          <button className="underline" onClick={() => setRestoring(true)}>{t("restore.newComputer")}</button>
+        </p>
+        <Wizard profile={profile} onDone={refresh} />
+      </>
+    );
+  }
+
 
   if (!status.session) {
     return recovering ? (
@@ -190,6 +235,18 @@ export function App() {
       <main className="flex-1 space-y-4 overflow-auto p-8">
         {!status.audit_ok && isOwner && <p className="err" role="alert">{t("app.auditBroken")}</p>}
         {notice && isOwner && <p className="err" role="alert">{notice}</p>}
+        {isOwner && (!status.backup_folder_set || status.backup_overdue) && page !== "settings" && (
+          <p className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
+            <span className="flex-1">{status.backup_folder_set ? t("backup.overdueBanner") : t("backup.noFolderBanner")}</span>
+            <button className="btn-ghost" onClick={() => setPage("settings")}>{t("backup.openSettings")}</button>
+          </p>
+        )}
+        {isOwner && updateNote && page !== "settings" && (
+          <p className="flex flex-wrap items-center gap-3 rounded-lg bg-sky-50 px-3 py-2 text-sky-900">
+            <span className="flex-1">{t("update.banner", { version: updateNote })}</span>
+            <button className="btn-ghost" onClick={() => setPage("settings")}>{t("backup.openSettings")}</button>
+          </p>
+        )}
         <p className="text-sm text-slate-500">{t("home.signedInAs", { name: s.name, role: t(`role.${s.role}`) })}</p>
         {page === "billing" && <Billing profile={profile} role={s.role} userId={s.user_id} userName={s.name} />}
         {page === "checkin" && hasCheckin && <CheckIn />}
