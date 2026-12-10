@@ -175,26 +175,40 @@ fn date_like(d: &[u8]) -> bool {
     }
 }
 
-/// Validate a new PIN (6–12 digits) or passphrase (10–128 chars).
+/// Shortest PIN for owners and managers (they approve discounts and change
+/// settings). Staff may use 4 digits: quick to type at a busy counter, and
+/// lockouts make guessing impractical.
+pub const MIN_PIN_PRIVILEGED: usize = 6;
+pub const MIN_PIN_STAFF: usize = 4;
+
+const COMMON4: &[&str] = &[
+    "1234", "4321", "0000", "1111", "1212", "1122", "1313", "1004", "2000", "2580", "6969", "1010",
+    "7777", "0852", "1478", "3698", "9876", "1357", "2468", "5683", "0007", "1230", "0123",
+];
+
+/// Validate a new PIN (`min_digits`–12 digits) or passphrase (10–128 chars).
 /// Returns a plain-language reason when rejected.
-pub fn check_new_secret(secret: &str) -> Result<(), String> {
+pub fn check_new_secret(secret: &str, min_digits: usize) -> Result<(), String> {
     let s = secret;
     if s.trim() != s {
         return Err("Remove spaces at the start or end.".into());
     }
     let lower = s.to_lowercase();
-    if COMMON.contains(&lower.as_str()) {
+    if COMMON.contains(&lower.as_str()) || COMMON4.contains(&lower.as_str()) {
         return Err(
             "That is one of the most common PINs/passwords. Choose something less obvious.".into(),
         );
     }
     if s.bytes().all(|b| b.is_ascii_digit()) {
         let d = s.as_bytes();
-        if !(6..=12).contains(&d.len()) {
-            return Err("A PIN must be 6 to 12 digits.".into());
+        if !(min_digits..=12).contains(&d.len()) {
+            return Err(format!("A PIN must be {min_digits} to 12 digits."));
         }
         if all_same(d) || sequential(d) || repeated_block(d) {
-            return Err("Avoid repeated or sequential digits like 111111 or 123456.".into());
+            return Err("Avoid repeated or sequential digits like 1111 or 1234.".into());
+        }
+        if d.len() == 4 && (1940..=2035).contains(&num(d)) {
+            return Err("Avoid years (like a birth year). They are easy to guess.".into());
         }
         if date_like(d) {
             return Err("Avoid dates and years (like a birthday). They are easy to guess.".into());
@@ -203,7 +217,9 @@ pub fn check_new_secret(secret: &str) -> Result<(), String> {
     }
     let n = s.chars().count();
     if !(10..=128).contains(&n) {
-        return Err("A passphrase must be 10 to 128 characters (or use a 6–12 digit PIN).".into());
+        return Err(format!(
+            "A passphrase must be 10 to 128 characters (or use a {min_digits}–12 digit PIN)."
+        ));
     }
     if s.chars().any(|c| c.is_control()) {
         return Err("The passphrase contains characters that aren't allowed.".into());

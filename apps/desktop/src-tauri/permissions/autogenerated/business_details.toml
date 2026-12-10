@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-business-details"
+description = "Enables the business_details command without any pre-configured scope."
+commands.allow = ["business_details"]
+
+[[permission]]
+identifier = "deny-business-details"
+description = "Denies the business_details command without any pre-configured scope."
+commands.deny = ["business_details"]

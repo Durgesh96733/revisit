@@ -4,7 +4,7 @@ import { t } from "../i18n";
 
 /** Wizard step 5 ("Secure it"): owner PIN + Recovery Key confirmation.
  * Phase 2 places this after steps 1–4; nothing is saved until Finish. */
-export function OwnerSetup({ onDone }: { onDone: () => void }) {
+export function OwnerSetup({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
   const [name, setName] = useState("");
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
@@ -53,8 +53,7 @@ export function OwnerSetup({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="mx-auto max-w-xl p-8">
-      <p className="text-sm text-slate-500">{t("setup.step")}</p>
+    <div className="mx-auto max-w-xl">
       <h1 className="mb-4 text-2xl font-semibold">{t("setup.title")}</h1>
       {error && <p className="err mb-4" role="alert">{error}</p>}
 
@@ -68,12 +67,16 @@ export function OwnerSetup({ onDone }: { onDone: () => void }) {
           <label className="block">
             {t("setup.pin")}
             <input className="input mt-1" type="password" value={pin} maxLength={128} onChange={(e) => setPin(e.target.value)} required autoComplete="new-password" />
+            <span className="text-sm text-slate-500">{t("setup.pinHint")}</span>
           </label>
           <label className="block">
             {t("setup.pinConfirm")}
             <input className="input mt-1" type="password" value={pin2} maxLength={128} onChange={(e) => setPin2(e.target.value)} required autoComplete="new-password" />
           </label>
-          <button className="btn-primary w-full" disabled={busy}>{busy ? t("common.working") : t("setup.next")}</button>
+          <div className="flex gap-2">
+            <button type="button" className="btn-ghost" onClick={onBack}>{t("setup.back")}</button>
+            <button className="btn-primary flex-1" disabled={busy}>{busy ? t("common.working") : t("setup.next")}</button>
+          </div>
         </form>
       ) : (
         <form className="card space-y-4" onSubmit={finish}>

@@ -1,0 +1,7 @@
+{
+  "version": "2025-09-22",
+  "checked_on": "2026-12-10",
+  "source": "GST 2.0 (56th GST Council). Re-verify against official notifications before each release (Phase 5b).",
+  "current_rates_bp": [0, 25, 300, 500, 1800, 4000],
+  "legacy_rates_bp": [1200, 2800]
+}

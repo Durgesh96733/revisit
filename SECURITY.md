@@ -24,10 +24,10 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 1 | Deleting/editing saved bills | ⏳ Phase 3 (immutable invoices, cancel + credit note) |
 | 2 | Invoice number gaps/reuse | ⏳ Phase 3 |
 | 3 | Backdating / clock tampering | ⏳ Phase 3 (monotonic last-seen time). Note: PIN lockouts already use a monotonic clock (A5). |
-| 4 | Discount abuse | ⏳ Phase 3 (role caps enforced in Rust; permission model ready in `roles.rs`) |
+| 4 | Discount abuse | 🟡 No zero-price items unless the **owner** marks them free (enforced in Rust and by a DB `CHECK`) [`item_rules`, `manager_edits_catalog_but_cannot_make_free_items`]; no negative prices. Discount caps — Phase 3. |
 | 5 | Offer abuse | ⏳ Phase 4 |
 | 6 | Fake customers to farm offers | ⏳ Phase 3/4 |
-| 7 | Price changes to old bills | ⏳ Phase 3 (line snapshots) |
+| 7 | Price changes to old bills | 🟡 Every price and GST-rate change is audited with old and new values [`price_changes_are_audited_with_old_and_new`]; items can't be deleted, only deactivated (SQL trigger). Bill-line snapshots — Phase 3. |
 | 8 | Rounding and tax errors | ⏳ Phase 3 (integer paise; profile prices already validated as integer paise) |
 | 9 | Parked bills hiding sales | ⏳ Phase 3 |
 | 10 | Cash drawer reconciliation | ⏳ Phase 3 |
@@ -35,11 +35,11 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.2 Authentication & access control
 | # | Item | Status |
 |---|---|---|
-| 11 | Weak or guessable PINs | ✅ 6–12 digit PIN or 10–128 char passphrase; rejects common list, repeated, sequential (incl. wrap-around), repeated blocks, dates/years; Argon2id (64 MiB, t=3) with per-hash random salt [`pin_policy`, `weak_owner_pin_is_rejected_at_setup`, `hashes_are_salted_argon2id`] |
+| 11 | Weak or guessable PINs | ✅ Owner/manager: 6–12 digit PIN or 10–128 char passphrase; staff: 4+ digits (D33) [`staff_can_have_short_pins_but_managers_cannot`]; rejects common list, repeated, sequential (incl. wrap-around), repeated blocks, dates/years; Argon2id (64 MiB, t=3) with per-hash random salt [`pin_policy`, `weak_owner_pin_is_rejected_at_setup`, `hashes_are_salted_argon2id`] |
 | 12 | Brute force on PIN | ✅ 5 free attempts, then 30 s lockout doubling to 1 h; held in DB and a monotonic in-memory clock; every failure and lockout audited; owner shown lockout count at next sign-in [`lockout_after_five_failures_and_owner_is_told`, `lockout_schedule`] |
 | 13 | Forgotten owner PIN | ✅ Reset only with the 120-bit Recovery Key (Argon2id verifier); rate-limited; audited. No master password or backdoor exists anywhere in the code [`owner_pin_reset_only_with_recovery_key`, `recovery_attempts_are_rate_limited`] |
 | 14 | Role checks only in UI | ✅ Every privileged method calls `Core::require(Permission)`; denials audited [`staff_session_is_denied_privileged_commands`, `manager_cannot_manage_users_or_security`, `signed_out_calls_are_rejected`] |
-| 15 | Unattended counter | 🟡 Backend idle auto-lock (default 5 min, owner-configurable 1–60) ✅ [`idle_session_expires`]; sensitive actions re-ask PIN (2-minute window) ✅ [`owner_needs_fresh_pin_for_sensitive_actions…`]. **Remaining:** lock on Windows lock/sleep (WTS session notifications) — Phase 5. |
+| 15 | Unattended counter | 🟡 Backend idle auto-lock (default 5 min, owner-configurable 1–60) ✅ [`idle_session_expires`]; sensitive actions re-ask PIN (5-minute window) ✅ [`owner_needs_fresh_pin_for_sensitive_actions…`]. **Remaining:** lock on Windows lock/sleep (WTS session notifications) — Phase 5. |
 | 16 | Session confusion on user switch | ✅ Sign-in clears the previous session and elevation in the backend; UI remounts all screens on every sign-in/out [`switching_user_drops_previous_session_and_elevation`] |
 
 ### 9.3 Data at rest
@@ -59,9 +59,9 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 24 | Strict CSP | ✅ `default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'…`; no unsafe-eval/inline. Proven in headless Chrome: inline script, inline handlers, eval and `javascript:` URLs are blocked while app files run; negative control verified [`test:csp`]. `freezePrototype` on. |
 | 25 | XSS through stored data | ✅ React text rendering only; CI bans `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, `document.write` in UI code; hostile-name render test [`xss.test.tsx`]. Will be extended to every new text field in later phases. |
 | 26 | Opening external links | ✅ (for now) Webview navigation guard allows only the bundled app origin [`navigation_guard_blocks_external_sites`]; no opener plugin; `window.open` banned in UI code. Validated `wa.me`/`tel:` opener command — Phase 4. |
-| 27 | Path traversal | ⏳ Phase 2+ (no file paths accepted from UI yet; data dir comes from the OS) |
-| 28 | Malicious import files | ⏳ Phase 2 (CSV, logo) |
-| 29 | CSV/Excel formula injection | ⏳ Phase 5 |
+| 27 | Path traversal | ✅ The UI never sends a file path. CSV import, logo and the CSV template use native Windows dialogs opened **in Rust**; Rust reads the chosen file with a hard size cap and passes only bytes to the core. No fs/dialog permissions are granted to the webview [`check-security-config`]. |
+| 28 | Malicious import files | ✅ CSV/pasted rows: 1 MB / 2,000-row / 200-char-cell limits, strict known columns, typed parsing (integer paise, basis points), formula-looking cells rejected, every row validated with per-row reasons; bad rows are never imported, and imports are re-validated on save [`csv_bad_rows_are_reported_not_imported`, `bad_import_rows_are_reported_not_imported`, `import_limits_and_headers`]. Logo: type sniffed from content (PNG/JPEG only), 2 MB cap, decoder dimension/memory limits, resized and re-encoded to a fresh PNG (strips metadata and appended payloads) [`logo_is_sniffed_capped_and_reencoded`]. |
+| 29 | CSV/Excel formula injection | 🟡 Text starting with `=`, `+`, `-`, `@`, tab or CR is refused in item names, categories and imports, so it never enters the DB. Export escaping — Phase 5. |
 | 30 | PDF/print injection | ⏳ Phase 3 |
 | 31 | DLL hijacking / installer | 🟡 Per-user NSIS install, no admin; downgrades disabled [`check-security-config`]. Code signing — Phase 6. |
 | 32 | Single instance | ✅ Tauri single-instance plugin focuses the first window; plus an exclusive OS file lock in the data directory so the DB can never be opened twice [`second_instance_is_refused`] |
@@ -101,7 +101,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 49 | Compromised dependency or CI | 🟡 Lockfiles committed and `--locked`/`npm ci` used; `cargo audit` + `npm audit --audit-level=high` in CI; CodeQL (JS/TS, Rust, Actions); every Action pinned to a full commit SHA; `permissions: contents: read` by default; `persist-credentials: false`; release publishing only in the `release` environment on `v*` tags; SBOM + SHA-256 checksums per release; Dependabot. **Remaining:** code signing and updater signing secrets — Phase 6. |
 | 50 | Secrets committed | ✅ gitleaks in CI (full history) and as an optional pre-commit hook; `.gitignore` covers `.env`, keys, DBs, backups; `.env.example` has placeholders only |
 
-## Additional loopholes found in Phase 1 review
+## Additional loopholes found in review (Phases 1–2)
 
 | ID | Loophole | Fix |
 |---|---|---|
@@ -125,8 +125,14 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | A18 | Prototype-pollution gadgets in the webview | `freezePrototype: true` |
 | A19 | Dropping a file onto the window navigates the webview to it | Drag/drop default prevented; navigation guard |
 | A20 | Sensitive data cached in browser storage | CI bans `localStorage`/`sessionStorage`/`indexedDB` in UI code |
-| A21 | Failed PIN re-entry at an unattended counter keeps the session open | A failed re-auth signs the user out |
+| A21 | Guessing the PIN at an unattended, signed-in counter via the "confirm it's you" prompt | Re-entry failures count towards the same 5-try lockout; a lockout ends the session. (A single typo no longer signs the user out: see DECISIONS D34) [`a_pin_typo_when_reconfirming_does_not_sign_you_out`] |
 | A22 | A deactivated staff member who is still signed in keeps working | Every privileged call re-checks the account is active and ends the session if not [`deactivated_user_loses_their_open_session`] |
+| A23 | Re-opening the first-run wizard after setup to change business details or add items without signing in | Every wizard command refuses once setup is complete [`nothing_is_live_until_the_final_step`] |
+| A24 | Editing the stored wizard draft directly (e.g. adding a ₹0 item) | The draft is re-validated when applied; owner, items and settings are created in one transaction, so a bad draft leaves nothing behind [`a_tampered_draft_fails_setup_atomically`] |
+| A25 | Two active items with the same name, so staff pick the wrong one at the counter | Case-insensitive unique index on active item names [`names_stay_unique_among_active_items_and_items_are_never_deleted`] |
+| A26 | Bill numbers longer than GST's 16-character limit | Prefix limited to 4 characters (`PREFIX/YY-YY/NNNNN` = 16) |
+| A27 | Wrong GSTIN for the business's own state | GSTIN checksum validated; its state code must match the chosen state [`business_rules`, `every_single_char_typo_is_caught`] |
+| A28 | A staff member opening the CSV file dialog to probe the disk | Role is checked before any dialog opens |
 
 ## Known limitations
 

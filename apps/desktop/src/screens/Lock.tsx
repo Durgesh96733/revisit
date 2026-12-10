@@ -3,7 +3,16 @@ import { api, errorMessage, type LoginResult, type UserSummary } from "../api";
 import { t } from "../i18n";
 
 /** Lock screen / quick user switch. Names are rendered as text only. */
-export function Lock({ onSignedIn, onForgot }: { onSignedIn: (r: LoginResult) => void; onForgot: () => void }) {
+export function Lock({
+  onSignedIn,
+  onForgot,
+  lastUserId,
+}: {
+  onSignedIn: (r: LoginResult) => void;
+  onForgot: () => void;
+  /** Pre-select whoever used the counter last, so unlocking is PIN + Enter. */
+  lastUserId?: number | null;
+}) {
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [pin, setPin] = useState("");
@@ -11,8 +20,12 @@ export function Lock({ onSignedIn, onForgot }: { onSignedIn: (r: LoginResult) =>
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.loginUsers().then(setUsers, (e) => setError(errorMessage(e)));
-  }, []);
+    api.loginUsers().then((us) => {
+      setUsers(us);
+      const pick = us.find((u) => u.id === lastUserId) ?? (us.length === 1 ? us[0] : undefined);
+      if (pick) setSelected(pick.id);
+    }, (e) => setError(errorMessage(e)));
+  }, [lastUserId]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,7 +53,7 @@ export function Lock({ onSignedIn, onForgot }: { onSignedIn: (r: LoginResult) =>
             <button
               type="button"
               className={`card w-full text-left ${selected === u.id ? "ring-2 ring-accent" : ""}`}
-              onClick={() => { setSelected(u.id); setError(null); }}
+              onClick={() => { setSelected(u.id); setError(null); setPin(""); }}
             >
               <span className="block truncate text-lg font-medium" data-testid="user-name">{u.name}</span>
               <span className="text-sm text-slate-500">{t(`role.${u.role}`)}</span>
@@ -51,8 +64,8 @@ export function Lock({ onSignedIn, onForgot }: { onSignedIn: (r: LoginResult) =>
       {selected !== null && (
         <form className="card space-y-3" onSubmit={submit}>
           <label className="block">
-            {t("lock.pin")}
-            <input className="input mt-1" type="password" value={pin} maxLength={128} onChange={(e) => setPin(e.target.value)} autoFocus autoComplete="current-password" />
+            {t("lock.pinFor", { name: users.find((u) => u.id === selected)?.name ?? "" })}
+            <input key={selected} className="input mt-1 text-xl tracking-widest" type="password" inputMode="numeric" value={pin} maxLength={128} onChange={(e) => setPin(e.target.value)} autoFocus autoComplete="current-password" />
           </label>
           {error && <p className="err" role="alert">{error}</p>}
           <button className="btn-primary w-full" disabled={busy || pin.length === 0}>{t("lock.signIn")}</button>

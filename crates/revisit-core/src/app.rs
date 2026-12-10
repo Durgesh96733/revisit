@@ -5,11 +5,15 @@
 use crate::audit::{self, AuditReport};
 use crate::auth;
 use crate::business::BusinessType;
+use crate::catalog::{self, ImportPreview, Item, ItemInput};
 use crate::db;
+use crate::error::IndexedErrors;
 use crate::error::{AppError, AppResult};
 use crate::fsutil::InstanceLock;
+use crate::gst;
 use crate::keystore::{self, KeyStore};
 use crate::roles::{Permission, Role, needs_reauth, role_allows};
+use crate::setup::{self, BillingSettings, BusinessDetails, MessagingSettings, SetupDraft};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::json;
@@ -23,7 +27,9 @@ use zeroize::Zeroizing;
 pub const DB_FILE: &str = "revisit.db";
 pub const KEY_FILE: &str = "revisit.key";
 const DEFAULT_IDLE_SECS: u64 = 5 * 60;
-const REAUTH_WINDOW: Duration = Duration::from_secs(120);
+/// How long a re-entered PIN unlocks sensitive screens. Long enough to add
+/// a few staff in one go without being asked again and again.
+const REAUTH_WINDOW: Duration = Duration::from_secs(5 * 60);
 const PENDING_SETUP_TTL: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -294,8 +300,14 @@ impl Core {
         if Self::setup_complete_inner(&self.conn())? {
             return Err(AppError::AlreadySetUp);
         }
+        if let Some(first) = setup::draft_missing(&setup::load_draft(&self.conn())?)
+            .into_iter()
+            .next()
+        {
+            return Err(AppError::Validation(first));
+        }
         let name = clean_name(name)?;
-        auth::check_new_secret(secret).map_err(AppError::Validation)?;
+        auth::check_new_secret(secret, auth::MIN_PIN_PRIVILEGED).map_err(AppError::Validation)?;
         let pin_hash = auth::hash_secret(secret)?;
         let display = auth::generate_recovery_key()?;
         let normalized = auth::normalize_recovery_key(&display)
@@ -337,7 +349,7 @@ impl Core {
                 pending.confirm_group + 1
             )));
         }
-        let pending = st.pending_owner.take().expect("checked above");
+        let pending = st.pending_owner.as_ref().expect("checked above");
 
         let backup_salt = auth::random_bytes::<16>()?;
         let backup_key = auth::derive_key(&pending.recovery_key, &backup_salt)?;
@@ -357,9 +369,10 @@ impl Core {
         db::put_secret(&tx, "recovery_verifier", verifier.as_bytes())?;
         db::put_secret(&tx, "backup_key_salt", &backup_salt)?;
         db::put_secret(&tx, "backup_key", &backup_key[..])?;
+        let item_count = setup::apply_draft(&tx)?;
         db::set_setting(&tx, "setup_complete", "1")?;
         db::set_setting(&tx, "setup_completed_at", &now.to_string())?;
-        let head = audit::append(
+        audit::append(
             &tx,
             Some(uid),
             "setup.owner_created",
@@ -367,14 +380,24 @@ impl Core {
             &uid.to_string(),
             json!({}),
         )?;
+        let head = audit::append(
+            &tx,
+            Some(uid),
+            "setup.completed",
+            "app",
+            "",
+            json!({"items": item_count}),
+        )?;
         db::set_setting(&tx, "owner_seen_audit_id", &head.to_string())?;
         tx.commit()?;
+        drop(conn);
 
         let info = SessionInfo {
             user_id: uid,
             name: pending.name.clone(),
             role: Role::Owner,
         };
+        st.pending_owner = None;
         st.session = Some(Session {
             info: info.clone(),
             last_activity: Instant::now(),
@@ -385,10 +408,14 @@ impl Core {
 
     // ------------------------------------------------------------ sign in / out
 
-    pub fn login(&self, user_id: i64, secret: &str) -> AppResult<LoginResult> {
-        let mut st = self.st();
-        // Clear any previous user's session first (no state carries over on switch).
-        st.session = None;
+    /// Check a user's PIN with lockout accounting and auditing. Does not
+    /// touch the session. Returns the user's name and role on success.
+    fn verify_user_secret(
+        &self,
+        st: &mut State,
+        user_id: i64,
+        secret: &str,
+    ) -> AppResult<(String, Role)> {
         if let Some(t) = st.mono_lock.get(&user_id)
             && Instant::now() < *t
         {
@@ -407,7 +434,7 @@ impl Core {
             .optional()?;
         let Some((name, role, pin_hash, failed, locked_until)) = row else {
             auth::dummy_verify(secret);
-            return Err(AppError::InvalidCredentials);
+            return Err(AppError::InvalidCredentials(None));
         };
         let now = db::now_unix();
         if let Some(until) = locked_until
@@ -447,15 +474,29 @@ impl Core {
                     .insert(user_id, Instant::now() + Duration::from_secs(lock as u64));
                 return Err(AppError::LockedOut(lock as u64));
             }
-            return Err(AppError::InvalidCredentials);
+            // Tell people when they're close to a lock, so it isn't a surprise.
+            let left = auth::MAX_FREE_ATTEMPTS - failed;
+            return Err(AppError::InvalidCredentials((left <= 2).then_some(left)));
         }
-
+        if failed > 0 || locked_until.is_some() {
+            conn.execute(
+                "UPDATE users SET failed_attempts = 0, locked_until = NULL, updated_at = ?1 WHERE id = ?2",
+                params![now, user_id],
+            )?;
+        }
+        st.mono_lock.remove(&user_id);
         let role = Role::parse(&role).ok_or_else(|| AppError::Internal("bad role".into()))?;
+        Ok((name, role))
+    }
+
+    pub fn login(&self, user_id: i64, secret: &str) -> AppResult<LoginResult> {
+        let mut st = self.st();
+        // Clear any previous user's session first (no state carries over on switch).
+        st.session = None;
+        let (name, role) = self.verify_user_secret(&mut st, user_id, secret)?;
+
+        let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
-        tx.execute(
-            "UPDATE users SET failed_attempts = 0, locked_until = NULL, updated_at = ?1 WHERE id = ?2",
-            params![now, user_id],
-        )?;
         let login_id = audit::append(
             &tx,
             Some(user_id),
@@ -477,7 +518,6 @@ impl Core {
             db::set_setting(&tx, "owner_seen_audit_id", &login_id.to_string())?;
         }
         tx.commit()?;
-        st.mono_lock.remove(&user_id);
 
         let info = SessionInfo {
             user_id,
@@ -512,27 +552,41 @@ impl Core {
         }
     }
 
-    /// Re-enter the current user's PIN before a sensitive screen.
+    /// Re-enter the current user's PIN before a sensitive screen. A typo
+    /// just returns an error (with tries left); only an actual lockout ends
+    /// the session.
     pub fn reauth(&self, secret: &str) -> AppResult<()> {
-        let uid = {
-            let mut st = self.st();
-            self.expire_if_idle(&mut st);
-            st.session
-                .as_ref()
-                .ok_or(AppError::NotAuthenticated)?
-                .info
-                .user_id
-        };
-        // Reuse login (lockout + audit). On failure the session is cleared,
-        // which is the safe outcome at an unattended counter.
-        let res = self.login(uid, secret)?;
         let mut st = self.st();
-        if let Some(s) = st.session.as_mut()
-            && s.info.user_id == res.session.user_id
-        {
-            s.elevated_until = Some(Instant::now() + REAUTH_WINDOW);
+        self.expire_if_idle(&mut st);
+        let uid = st
+            .session
+            .as_ref()
+            .ok_or(AppError::NotAuthenticated)?
+            .info
+            .user_id;
+        match self.verify_user_secret(&mut st, uid, secret) {
+            Ok(_) => {
+                if let Some(s) = st.session.as_mut() {
+                    s.elevated_until = Some(Instant::now() + REAUTH_WINDOW);
+                    s.last_activity = Instant::now();
+                }
+                drop(st);
+                audit::append(
+                    &self.conn(),
+                    Some(uid),
+                    "auth.reauth",
+                    "user",
+                    &uid.to_string(),
+                    json!({}),
+                )?;
+                Ok(())
+            }
+            Err(e @ AppError::LockedOut(_)) => {
+                st.session = None;
+                Err(e)
+            }
+            Err(e) => Err(e),
         }
-        Ok(())
     }
 
     // ------------------------------------------------------------ recovery
@@ -547,7 +601,8 @@ impl Core {
                 return Err(AppError::LockedOut((t - Instant::now()).as_secs().max(1)));
             }
         }
-        auth::check_new_secret(new_secret).map_err(AppError::Validation)?;
+        auth::check_new_secret(new_secret, auth::MIN_PIN_PRIVILEGED)
+            .map_err(AppError::Validation)?;
         let conn = self.conn();
         let verifier = db::get_secret(&conn, "recovery_verifier")?.ok_or(AppError::NotSetUp)?;
         let verifier = String::from_utf8(verifier.to_vec())
@@ -620,7 +675,12 @@ impl Core {
             return Err(AppError::validation("There can only be one owner."));
         }
         let name = clean_name(name)?;
-        auth::check_new_secret(secret).map_err(AppError::Validation)?;
+        let min = if role == Role::Staff {
+            auth::MIN_PIN_STAFF
+        } else {
+            auth::MIN_PIN_PRIVILEGED
+        };
+        auth::check_new_secret(secret, min).map_err(AppError::Validation)?;
         let hash = auth::hash_secret(secret)?;
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
@@ -709,6 +769,277 @@ impl Core {
     pub fn verify_audit_log(&self) -> AppResult<AuditReport> {
         self.require(Permission::ViewAuditLog)?;
         audit::verify(&self.conn())
+    }
+
+    // ------------------------------------------------------------ first-run wizard (steps 1–4)
+
+    fn require_not_set_up(&self, conn: &Connection) -> AppResult<()> {
+        if Self::setup_complete_inner(conn)? {
+            Err(AppError::AlreadySetUp)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn setup_draft(&self) -> AppResult<(SetupDraft, Option<String>)> {
+        let conn = self.conn();
+        self.require_not_set_up(&conn)?;
+        Ok((
+            setup::load_draft(&conn)?,
+            setup::asset_data_url(&conn, "draft_logo")?,
+        ))
+    }
+
+    /// Step 1. Validates every item; saves only if all are valid.
+    pub fn setup_save_items(&self, items: Vec<ItemInput>) -> AppResult<()> {
+        let conn = self.conn();
+        self.require_not_set_up(&conn)?;
+        if items.is_empty() {
+            return Err(AppError::validation(
+                "Add at least one product or service to continue.",
+            ));
+        }
+        if items.len() > catalog::MAX_IMPORT_ROWS {
+            return Err(AppError::validation(
+                "That's too many items for setup. Add the rest from the Catalog later.",
+            ));
+        }
+        let mut out = Vec::with_capacity(items.len());
+        let mut errs = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (index, it) in items.iter().enumerate() {
+            match catalog::validate_item(it, true) {
+                Ok(v) if seen.insert(catalog::name_key(&v.name)) => out.push(v),
+                Ok(_) => errs.push(IndexedErrors {
+                    index,
+                    errors: vec![catalog::FieldError {
+                        field: "name",
+                        message: "This name is used twice.".into(),
+                    }],
+                }),
+                Err(errors) => errs.push(IndexedErrors { index, errors }),
+            }
+        }
+        if !errs.is_empty() {
+            return Err(AppError::ItemFields(errs));
+        }
+        let mut d = setup::load_draft(&conn)?;
+        d.items = out;
+        setup::store_draft(&conn, &d)
+    }
+
+    pub fn setup_save_business(&self, b: BusinessDetails) -> AppResult<BusinessDetails> {
+        let conn = self.conn();
+        self.require_not_set_up(&conn)?;
+        let v = setup::validate_business(&b).map_err(AppError::Fields)?;
+        let mut d = setup::load_draft(&conn)?;
+        d.business = Some(v.clone());
+        setup::store_draft(&conn, &d)?;
+        Ok(v)
+    }
+
+    pub fn setup_save_billing(&self, b: BillingSettings) -> AppResult<BillingSettings> {
+        let conn = self.conn();
+        self.require_not_set_up(&conn)?;
+        let v = setup::validate_billing(&b).map_err(AppError::Fields)?;
+        let mut d = setup::load_draft(&conn)?;
+        d.billing = Some(v.clone());
+        setup::store_draft(&conn, &d)?;
+        Ok(v)
+    }
+
+    pub fn setup_save_messaging(&self, m: MessagingSettings) -> AppResult<MessagingSettings> {
+        let conn = self.conn();
+        self.require_not_set_up(&conn)?;
+        let v = setup::validate_messaging(&m).map_err(AppError::Fields)?;
+        let mut d = setup::load_draft(&conn)?;
+        d.messaging = Some(v.clone());
+        setup::store_draft(&conn, &d)?;
+        Ok(v)
+    }
+
+    /// Parse pasted rows or a CSV file's text during setup. Names already in
+    /// the wizard list count as duplicates.
+    pub fn setup_parse_import(
+        &self,
+        text: &str,
+        current_names: &[String],
+        default_gst_bp: i64,
+    ) -> AppResult<ImportPreview> {
+        self.require_not_set_up(&self.conn())?;
+        let gst = match gst::check_rate(default_gst_bp) {
+            gst::RateCheck::Invalid => 0,
+            _ => default_gst_bp,
+        };
+        catalog::parse_import(text, gst, true, current_names)
+    }
+
+    pub fn setup_set_logo(&self, bytes: &[u8]) -> AppResult<String> {
+        let png = setup::process_logo(bytes)?;
+        let conn = self.conn();
+        self.require_not_set_up(&conn)?;
+        setup::store_asset(&conn, "draft_logo", &png)?;
+        Ok(setup::asset_data_url(&conn, "draft_logo")?.expect("just stored"))
+    }
+
+    pub fn setup_clear_logo(&self) -> AppResult<()> {
+        let conn = self.conn();
+        self.require_not_set_up(&conn)?;
+        conn.execute("DELETE FROM assets WHERE key = 'draft_logo'", [])?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ catalog
+
+    pub fn catalog_list(&self, include_inactive: bool) -> AppResult<Vec<Item>> {
+        let me = self.require(Permission::Billing)?;
+        let inactive = include_inactive && role_allows(me.role, Permission::EditCatalog);
+        catalog::list(&self.conn(), inactive)
+    }
+
+    pub fn catalog_create(&self, input: ItemInput) -> AppResult<Item> {
+        let me = self.require(Permission::EditCatalog)?;
+        let v = catalog::validate_item(&input, me.role == Role::Owner).map_err(AppError::Fields)?;
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        let id = catalog::insert(&tx, &v)?;
+        audit::append(
+            &tx,
+            Some(me.user_id),
+            "item.created",
+            "item",
+            &id.to_string(),
+            json!({"price_paise": v.price_paise, "gst_rate_bp": v.gst_rate_bp}),
+        )?;
+        tx.commit()?;
+        catalog::get(&conn, id)?.ok_or_else(|| AppError::Internal("item vanished".into()))
+    }
+
+    pub fn catalog_update(&self, id: i64, input: ItemInput) -> AppResult<Item> {
+        let me = self.require(Permission::EditCatalog)?;
+        let v = catalog::validate_item(&input, me.role == Role::Owner).map_err(AppError::Fields)?;
+        let conn = self.conn();
+        let old =
+            catalog::get(&conn, id)?.ok_or_else(|| AppError::validation("Item not found."))?;
+        if old.input.is_free && me.role != Role::Owner {
+            return Err(AppError::validation(
+                "Only the owner can change an item marked free.",
+            ));
+        }
+        let tx = conn.unchecked_transaction()?;
+        catalog::update(&tx, id, &v)?;
+        let mut details = serde_json::Map::new();
+        if old.input.price_paise != v.price_paise {
+            details.insert("price_paise_old".into(), old.input.price_paise.into());
+            details.insert("price_paise_new".into(), v.price_paise.into());
+        }
+        if old.input.gst_rate_bp != v.gst_rate_bp {
+            details.insert("gst_rate_bp_old".into(), old.input.gst_rate_bp.into());
+            details.insert("gst_rate_bp_new".into(), v.gst_rate_bp.into());
+        }
+        if old.input.is_free != v.is_free {
+            details.insert("is_free".into(), v.is_free.into());
+        }
+        let action = if details.contains_key("price_paise_new") {
+            "item.price_changed"
+        } else {
+            "item.updated"
+        };
+        audit::append(
+            &tx,
+            Some(me.user_id),
+            action,
+            "item",
+            &id.to_string(),
+            serde_json::Value::Object(details),
+        )?;
+        tx.commit()?;
+        catalog::get(&conn, id)?.ok_or_else(|| AppError::Internal("item vanished".into()))
+    }
+
+    pub fn catalog_set_active(&self, id: i64, active: bool) -> AppResult<()> {
+        let me = self.require(Permission::EditCatalog)?;
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        let r = tx.execute(
+            "UPDATE items SET active = ?1, updated_at = ?2 WHERE id = ?3",
+            params![active as i64, db::now_unix(), id],
+        );
+        match r {
+            Ok(0) => return Err(AppError::validation("Item not found.")),
+            Ok(_) => {}
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                return Err(AppError::validation(
+                    "Another active item already has this name. Rename one first.",
+                ));
+            }
+            Err(e) => return Err(e.into()),
+        }
+        audit::append(
+            &tx,
+            Some(me.user_id),
+            "item.active_changed",
+            "item",
+            &id.to_string(),
+            json!({"active": active}),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn catalog_parse_import(
+        &self,
+        text: &str,
+        default_gst_bp: i64,
+    ) -> AppResult<ImportPreview> {
+        let me = self.require(Permission::EditCatalog)?;
+        let gst = match gst::check_rate(default_gst_bp) {
+            gst::RateCheck::Invalid => 0,
+            _ => default_gst_bp,
+        };
+        let names = catalog::active_names(&self.conn())?;
+        catalog::parse_import(text, gst, me.role == Role::Owner, &names)
+    }
+
+    /// Add previewed rows. Re-validated here; all-or-nothing.
+    pub fn catalog_import(&self, items: Vec<ItemInput>) -> AppResult<usize> {
+        let me = self.require(Permission::EditCatalog)?;
+        if items.is_empty() || items.len() > catalog::MAX_IMPORT_ROWS {
+            return Err(AppError::validation("Nothing to import."));
+        }
+        let mut valid = Vec::new();
+        let mut errs = Vec::new();
+        for (index, it) in items.iter().enumerate() {
+            match catalog::validate_item(it, me.role == Role::Owner) {
+                Ok(v) => valid.push(v),
+                Err(errors) => errs.push(IndexedErrors { index, errors }),
+            }
+        }
+        if !errs.is_empty() {
+            return Err(AppError::ItemFields(errs));
+        }
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        for v in &valid {
+            catalog::insert(&tx, v)?;
+        }
+        audit::append(
+            &tx,
+            Some(me.user_id),
+            "catalog.imported",
+            "item",
+            "",
+            json!({"count": valid.len()}),
+        )?;
+        tx.commit()?;
+        Ok(valid.len())
+    }
+
+    pub fn business_details(&self) -> AppResult<Option<BusinessDetails>> {
+        self.require(Permission::Billing)?;
+        Ok(db::get_setting(&self.conn(), "business")?.and_then(|j| serde_json::from_str(&j).ok()))
     }
 
     /// For tests only: raw connection access.

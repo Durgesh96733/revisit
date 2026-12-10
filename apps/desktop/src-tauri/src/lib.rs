@@ -2,10 +2,13 @@
 //! audit) lives in `revisit_core::Core`. Commands that hash PINs run on a
 //! blocking thread so the window never freezes.
 
+mod files;
 mod keys;
 
 use revisit_core::app::{AppStatus, LoginResult, OwnerSetupChallenge, SessionInfo, UserSummary};
 use revisit_core::audit::AuditReport;
+use revisit_core::catalog::{ImportPreview, Item, ItemInput, MAX_IMPORT_BYTES};
+use revisit_core::setup::{BillingSettings, BusinessDetails, MessagingSettings, SetupDraft};
 use revisit_core::{AppError, AppResult, BusinessType, Core, Role};
 use serde::Serialize;
 use std::sync::Arc;
@@ -195,6 +198,228 @@ async fn verify_audit_log(state: tauri::State<'_, AppCore>) -> AppResult<AuditRe
     blocking(&state, |c| c.verify_audit_log()).await
 }
 
+// ---------------------------------------------------------------- setup wizard (steps 1–4)
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SetupDraftOut {
+    draft: SetupDraft,
+    logo: Option<String>,
+}
+
+#[tauri::command]
+fn setup_draft(state: tauri::State<'_, AppCore>) -> AppResult<SetupDraftOut> {
+    let (draft, logo) = state.get()?.setup_draft()?;
+    Ok(SetupDraftOut { draft, logo })
+}
+
+#[tauri::command]
+async fn setup_save_items(
+    state: tauri::State<'_, AppCore>,
+    items: Vec<ItemInput>,
+) -> AppResult<()> {
+    blocking(&state, move |c| c.setup_save_items(items)).await
+}
+
+#[tauri::command]
+fn setup_save_business(
+    state: tauri::State<'_, AppCore>,
+    business: BusinessDetails,
+) -> AppResult<BusinessDetails> {
+    state.get()?.setup_save_business(business)
+}
+
+#[tauri::command]
+fn setup_save_billing(
+    state: tauri::State<'_, AppCore>,
+    billing: BillingSettings,
+) -> AppResult<BillingSettings> {
+    state.get()?.setup_save_billing(billing)
+}
+
+#[tauri::command]
+fn setup_save_messaging(
+    state: tauri::State<'_, AppCore>,
+    messaging: MessagingSettings,
+) -> AppResult<MessagingSettings> {
+    state.get()?.setup_save_messaging(messaging)
+}
+
+#[tauri::command]
+async fn setup_parse_import(
+    state: tauri::State<'_, AppCore>,
+    text: String,
+    current_names: Vec<String>,
+    default_gst_bp: i64,
+) -> AppResult<ImportPreview> {
+    cap(&text, MAX_IMPORT_BYTES)?;
+    blocking(&state, move |c| {
+        c.setup_parse_import(&text, &current_names, default_gst_bp)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn setup_import_csv_file(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppCore>,
+    current_names: Vec<String>,
+    default_gst_bp: i64,
+) -> AppResult<Option<ImportPreview>> {
+    state.get()?.setup_draft()?; // refuse after setup, before opening a dialog
+    let Some(bytes) = files::pick_and_read(
+        &window,
+        "Import items from CSV",
+        "CSV file",
+        &["csv", "txt"],
+        MAX_IMPORT_BYTES,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let text = files::utf8(bytes)?;
+    blocking(&state, move |c| {
+        c.setup_parse_import(&text, &current_names, default_gst_bp)
+    })
+    .await
+    .map(Some)
+}
+
+#[tauri::command]
+async fn setup_pick_logo(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppCore>,
+) -> AppResult<Option<String>> {
+    state.get()?.setup_draft()?;
+    let Some(bytes) = files::pick_and_read(
+        &window,
+        "Choose your logo",
+        "PNG or JPG image",
+        &["png", "jpg", "jpeg"],
+        revisit_core::setup::MAX_LOGO_INPUT,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    blocking(&state, move |c| c.setup_set_logo(&bytes))
+        .await
+        .map(Some)
+}
+
+#[tauri::command]
+fn setup_clear_logo(state: tauri::State<'_, AppCore>) -> AppResult<()> {
+    state.get()?.setup_clear_logo()
+}
+
+#[tauri::command]
+async fn save_csv_template(window: tauri::WebviewWindow) -> AppResult<bool> {
+    files::save_text(
+        &window,
+        "Save CSV template",
+        "revisit-items-template.csv",
+        "csv",
+        revisit_core::catalog::csv_template(),
+    )
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GstMeta {
+    config: &'static revisit_core::gst::GstConfig,
+    states: Vec<&'static revisit_core::gst::State>,
+}
+
+#[tauri::command]
+fn gst_meta() -> GstMeta {
+    GstMeta {
+        config: revisit_core::gst::config(),
+        states: revisit_core::gst::STATES
+            .iter()
+            .filter(|s| !s.legacy)
+            .collect(),
+    }
+}
+
+// ---------------------------------------------------------------- catalog
+
+#[tauri::command]
+fn catalog_list(state: tauri::State<'_, AppCore>, include_inactive: bool) -> AppResult<Vec<Item>> {
+    state.get()?.catalog_list(include_inactive)
+}
+
+#[tauri::command]
+fn catalog_create(state: tauri::State<'_, AppCore>, item: ItemInput) -> AppResult<Item> {
+    state.get()?.catalog_create(item)
+}
+
+#[tauri::command]
+fn catalog_update(state: tauri::State<'_, AppCore>, id: i64, item: ItemInput) -> AppResult<Item> {
+    state.get()?.catalog_update(id, item)
+}
+
+#[tauri::command]
+fn catalog_set_active(state: tauri::State<'_, AppCore>, id: i64, active: bool) -> AppResult<()> {
+    state.get()?.catalog_set_active(id, active)
+}
+
+#[tauri::command]
+async fn catalog_parse_import(
+    state: tauri::State<'_, AppCore>,
+    text: String,
+    default_gst_bp: i64,
+) -> AppResult<ImportPreview> {
+    cap(&text, MAX_IMPORT_BYTES)?;
+    blocking(&state, move |c| {
+        c.catalog_parse_import(&text, default_gst_bp)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn catalog_import_csv_file(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppCore>,
+    default_gst_bp: i64,
+) -> AppResult<Option<ImportPreview>> {
+    // Check the role before showing a dialog (parse_import re-checks).
+    state
+        .get()?
+        .require(revisit_core::Permission::EditCatalog)?;
+    let Some(bytes) = files::pick_and_read(
+        &window,
+        "Import items from CSV",
+        "CSV file",
+        &["csv", "txt"],
+        MAX_IMPORT_BYTES,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let text = files::utf8(bytes)?;
+    blocking(&state, move |c| {
+        c.catalog_parse_import(&text, default_gst_bp)
+    })
+    .await
+    .map(Some)
+}
+
+#[tauri::command]
+async fn catalog_import(
+    state: tauri::State<'_, AppCore>,
+    items: Vec<ItemInput>,
+) -> AppResult<usize> {
+    blocking(&state, move |c| c.catalog_import(items)).await
+}
+
+#[tauri::command]
+fn business_details(state: tauri::State<'_, AppCore>) -> AppResult<Option<BusinessDetails>> {
+    state.get()?.business_details()
+}
+
 // ---------------------------------------------------------------- navigation guard
 
 /// The webview may only ever show the bundled app. External links (WhatsApp,
@@ -277,6 +502,25 @@ pub fn run() {
             set_user_active,
             set_idle_timeout,
             verify_audit_log,
+            setup_draft,
+            setup_save_items,
+            setup_save_business,
+            setup_save_billing,
+            setup_save_messaging,
+            setup_parse_import,
+            setup_import_csv_file,
+            setup_pick_logo,
+            setup_clear_logo,
+            save_csv_template,
+            gst_meta,
+            catalog_list,
+            catalog_create,
+            catalog_update,
+            catalog_set_active,
+            catalog_parse_import,
+            catalog_import_csv_file,
+            catalog_import,
+            business_details,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Revisit");

@@ -100,3 +100,80 @@ that rejects existing data with "migration checksum mismatch".
 
 **D22. Icons generated from SVG.** Only `icons/icon.svg` is committed; PNG/ICO
 files are generated with `npm run icons` locally and in CI.
+
+## Phase 2 — Setup wizard + Catalog (2026-12-10)
+
+**D23. GST rates live in `crates/revisit-core/config/gst.json`.** Current slabs
+(GST 2.0, from 22 Sept 2025): 0%, 0.25%, 3%, 5%, 18%, 40%. 12% and 28% were
+largely removed but still apply to a few supplies, so they stay selectable as
+"legacy" with a warning to check with an accountant. The file carries a version
+and a "checked on" date and must be re-verified before each release (Phase 5b).
+
+**D24. Wizard drafts are stored encrypted in the DB** (`setup_draft`), so an
+owner who closes the app mid-setup doesn't lose their catalog. Nothing is live
+until step 5: the draft is re-validated and applied in the same transaction
+that creates the owner, then deleted.
+
+**D25. File dialogs are opened in Rust** (`rfd`), not through Tauri's dialog
+plugin. The webview gets no file or dialog permissions at all; it only receives
+validated results.
+
+**D26. Printer selection and test print move to Phase 3**, where printing is
+built. Step 3 records paper width (58/80 mm) now.
+
+**D27. Automatic WhatsApp (Cloud API) is shown but disabled until Phase 4**,
+where credentials are validated with a test call and stored in Credential
+Manager. Assisted send is the default.
+
+**D28. Bill numbers are `PREFIX/YY-YY/NNNNN`**, prefix 1–4 characters, so every
+number fits GST's 16-character limit with room for 99,999 bills a year.
+
+**D29. Templates are pre-ticked.** The owner unticks what they don't offer;
+this is faster than ticking most items one by one.
+
+**D30. Editing business details after setup** (address, GST status, etc.)
+comes with Settings in Phase 5; GST status changes need the new-series rules
+of Phase 5b.
+
+**D31. Variant stock is simple for now.** Stock entered for a product with
+sizes applies to each size on creation; per-size stock editing and stock
+movements come with the Boutique module (Phase 5).
+
+**D32. CI job renamed** "TypeScript (typecheck, tests, CSP)". There is no
+ESLint yet; TypeScript strict mode plus the security-config checker cover the
+rules that matter for now.
+
+## Security vs ease of use (2026-12-10)
+
+Users are shop owners and counter staff, not technical people. Rule: a
+security step must stop a real threat; if it mostly adds friction, simplify
+it. Changes made after a review:
+
+**D33. Staff PINs can be 4 digits.** Owners and managers keep 6+ (they approve
+discounts and change settings). Obvious 4-digit PINs (1234, 0000, repeats,
+years like 1990) are still refused; 5-try lockouts make guessing impractical.
+
+**D34. A typo while re-confirming your PIN no longer signs you out.** Only a
+real lockout (5 wrong tries) ends the session. The "confirm it's you" window is
+5 minutes (was 2), so an owner adding several staff isn't asked repeatedly.
+
+**D35. Wrong-PIN messages warn before a lock** ("2 more wrong tries will lock
+this account for 30 seconds") instead of locking by surprise.
+
+**D36. Unlocking is PIN + Enter.** The lock screen pre-selects the last person
+who used the counter (or the only user) with the cursor in the PIN box, and
+explains why it locked after inactivity.
+
+**D37. Item names may start with "+ " or "- "** (e.g. "+ Extra shot"). Only
+text spreadsheets actually run as formulas is refused (`=`, `@`, or `+`/`-`
+directly followed by text). Exports will still neutralise risky cells.
+
+**D38. Plain hints before rejection.** PIN fields say what to avoid up front
+(birthdays, phone numbers, 123456) rather than only rejecting afterwards.
+
+Kept as is, because they protect real data and cost little:
+- The Recovery Key (only once, at setup; printing is one click).
+- Auto-lock after 5 minutes idle (owner can change it to 1–60 minutes; unlock is now fast).
+- Re-entering the PIN for staff management, security settings and exports (owner screens only, once per 5 minutes).
+- GSTIN check-digit validation (catches typos that would make bills invalid).
+- Windows' "unknown publisher" warning goes away once installers are signed (Phase 6); until then the download page explains the two clicks needed.
