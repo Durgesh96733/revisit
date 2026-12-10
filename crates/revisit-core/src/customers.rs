@@ -53,7 +53,7 @@ pub fn validate(input: &CustomerInput, today: Ymd) -> Result<CustomerInput, Vec<
         None => errs.push(fe("phone", "Enter a 10-digit mobile number.")),
     }
     let name = input.name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(crate::text::hidden) {
         errs.push(fe("name", "Enter a name (up to 80 characters)."));
     } else if looks_like_formula(&name) {
         errs.push(fe("name", "A name can't start with = or @."));

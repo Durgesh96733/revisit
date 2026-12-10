@@ -3,7 +3,7 @@
 //! and signed updates.
 
 use crate::{AppCore, BUSINESS_TYPE, MAX_RECOVERY, blocking, cap, open_slot};
-use revisit_core::backup::{self, BackupStatus, BackupSummary};
+use revisit_core::backup::{self, BackupStatus, BackupSummary, CompareReport};
 use revisit_core::crm::DuplicatePair;
 use revisit_core::customers::CustomerSummary;
 use revisit_core::{AppError, AppResult, Permission};
@@ -125,6 +125,19 @@ pub async fn backup_inspect(
     cap(&recovery_key, MAX_RECOVERY)?;
     let bytes = take_bytes(&picked)?;
     blocking(&state, move |c| c.backup_inspect(&bytes, &recovery_key)).await
+}
+
+#[tauri::command]
+pub async fn backup_compare(
+    state: tauri::State<'_, AppCore>,
+    picked: tauri::State<'_, PickedBackup>,
+    recovery_key: String,
+) -> AppResult<CompareReport> {
+    cap(&recovery_key, MAX_RECOVERY)?;
+    let bytes = take_bytes(&picked)?;
+    let r = blocking(&state, move |c| c.backup_compare(&bytes, &recovery_key)).await?;
+    *picked.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    Ok(r)
 }
 
 #[tauri::command]

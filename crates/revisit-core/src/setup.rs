@@ -169,7 +169,7 @@ fn plain(
 ) -> String {
     let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
     let n = t.chars().count();
-    if s.chars().any(|c| c.is_control() && c != '\n') {
+    if s.chars().any(|c| crate::text::hidden(c) && c != '\n') {
         errs.push(fe(
             field,
             format!("{label} contains characters that aren't allowed."),
@@ -228,7 +228,11 @@ pub fn validate_business(b: &BusinessDetails) -> Result<BusinessDetails, Vec<Fie
         .filter(|l| !l.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
-    if out.address.chars().count() > 300 || out.address.chars().any(|c| c.is_control() && c != '\n')
+    if out.address.chars().count() > 300
+        || out
+            .address
+            .chars()
+            .any(|c| crate::text::hidden(c) && c != '\n')
     {
         errs.push(fe("address", "Address can be at most 300 characters."));
     }

@@ -526,3 +526,48 @@ Salon edition.
 
 **D108. GST menu after de-registering:** shown while any registration has
 ever been regular or composition (resolves D96).
+
+## Phase 7 — Security review
+
+**D109. No log files.** Revisit writes no diagnostic log files: nothing
+personal can leak through them and there is nothing to rotate. Errors shown
+to users are plain messages; the activity log (counts, never content) is the
+record of what happened. If support ever needs diagnostics, add an opt-in,
+size-capped log with the same "no personal data" rule.
+
+**D110. Restore keeps what must not go back in time.** When an older backup
+of the same shop replaces newer data: bill counters keep the highest number
+used, the clock guard keeps the latest time, filed GST periods stay filed,
+erasures are re-applied, and opt-outs (matched by mobile number, for any
+backup) are kept. Bills made after the backup can't be merged in (they are
+hash-chained to history the backup doesn't have), so they are removed from
+the app, kept in the rollback copy, counted in the activity log, and the
+owner must tick "I understand" first. Safer than refusing old backups, which
+would leave a shop stuck after a bad day.
+
+**D111. "Same shop"** means the same random shop id (stored at first start
+and carried in backups). Backups made before the id existed fall back to the
+first activity-log record.
+
+**D112. Compare with a backup** checks only records that can never change
+(activity log, bills except their status, lines, payments, GST details,
+consent records, day closings, stock history, GST filings and exports).
+Customers, messages and settings legitimately change, so they are not
+compared. It needs the owner, a fresh PIN and the backup's Recovery Key, and
+changes nothing except one activity-log entry.
+
+**D113. Hidden characters.** Control and invisible format characters
+(zero-width spaces, direction overrides, BOMs, tag characters) are refused in
+names, notes, labels and reasons. Zero-width joiners and non-joiners are
+allowed because Hindi, Malayalam and other Indian scripts use them; they and
+emoji variation selectors are ignored when checking whether two names are the
+same. Existing data is not rewritten.
+
+**D114. Fuzzing** uses property tests (proptest) inside the normal test
+suite rather than a separate fuzzing harness, so it runs in CI on every pull
+request with no nightly toolchain. Longer runs: `PROPTEST_CASES=30000`.
+
+**D115. DLL search order.** `SetDllDirectoryW("")` at start-up only removes
+the current directory. Stricter `SetDefaultDllDirectories` was not used
+because WebView2 loading couldn't be tested on a real Windows desktop here.
+

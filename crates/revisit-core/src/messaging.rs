@@ -76,7 +76,7 @@ pub fn clean_value(v: &str, max_chars: usize) -> String {
         let w: String = word
             .chars()
             .filter(|c| {
-                !c.is_control()
+                !crate::text::hidden(*c)
                     && !matches!(c, '*' | '_' | '~' | '`' | '<' | '>' | '[' | ']' | '{' | '}' | '|' | '\\' | '@' | '#')
                     // Zero-width and bidi-override characters.
                     && !matches!(*c as u32, 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0xFEFF)
@@ -105,7 +105,7 @@ pub fn validate_template(t: &str, kind: MessageKind) -> Result<(), String> {
             "Keep the message between 1 and {MAX_TEMPLATE_CHARS} characters."
         ));
     }
-    if t.chars().any(|c| c.is_control() && c != '\n') {
+    if t.chars().any(|c| crate::text::hidden(c) && c != '\n') {
         return Err("The message has hidden characters. Retype it.".into());
     }
     let mut rest = t;

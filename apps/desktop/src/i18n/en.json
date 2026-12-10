@@ -740,5 +740,17 @@
   "update.installHint": "Revisit makes a backup first, then installs the update and restarts. Takes about a minute. Do it when the counter is quiet.",
   "update.install": "Back up and install",
   "update.installing": "Installing…",
-  "update.banner": "Revisit {version} is available. Install it from Settings when the counter is quiet."
+  "update.banner": "Revisit {version} is available. Install it from Settings when the counter is quiet.",
+  "restore.billsOnlyHere": "{count} bills on this computer were made after this backup. Restoring removes them from Revisit (they stay in the rollback copy). Their bill numbers won't be used again.",
+  "restore.otherShop": "This backup isn't from this shop's data. Restoring replaces everything here with it.",
+  "restore.understand": "I understand",
+  "restore.kept": "Kept from this computer: bill numbers already used, filed GST periods, erased customers and opt-outs.",
+  "compare.title": "Compare with a backup",
+  "compare.intro": "Checks that no saved bill or activity-log entry has been changed or removed since an older backup was made. Nothing is changed. Use a backup that has been kept away from this computer.",
+  "compare.run": "Compare",
+  "compare.running": "Comparing… (takes a few seconds)",
+  "compare.ok": "All {count} records in the backup from {date} are still here, unchanged.",
+  "compare.bad": "Since the backup from {date}: {changed} changed, {missing} missing. Someone may have edited the data outside Revisit. Keep this backup safe and talk to your accountant.",
+  "compare.otherShop": "This backup isn't from this shop's data, so nothing can be compared.",
+  "compare.more": "…and more."
 }

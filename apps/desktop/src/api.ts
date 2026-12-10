@@ -210,9 +210,21 @@ export type GstExportKind = "gstr1Json" | "gstr1Xlsx" | "gstr3b" | "registers" |
 
 // Phase 6: backups, restore, merge, updates
 export interface BackupStatus { folder: string | null; lastOkAt: number | null; lastError: string | null; overdue: boolean; retentionYears: number }
+export interface CompareReport {
+  createdDate: string;
+  sameShop: boolean;
+  recordsChecked: number;
+  changed: number;
+  missing: number;
+  problems: string[];
+  ok: boolean;
+}
+
 export interface BackupSummary {
   createdAt: number; createdDate: string; schemaVersion: number; appVersion: string; businessName: string;
   bills: number; customers: number; lastBillDate: string | null;
+  billsOnlyHere: number;
+  sameShop: boolean;
 }
 export interface DuplicatePair { a: DupCustomer; b: DupCustomer }
 export interface DupCustomer { id: number; name: string; phone: string; visits: number }
@@ -461,6 +473,7 @@ export const api = {
   backupPickFile: () => invoke<{ name: string; bytes: number } | null>("backup_pick_file"),
   backupInspect: (recoveryKey: string) => invoke<BackupSummary>("backup_inspect", { recoveryKey }),
   backupRestore: (recoveryKey: string) => invoke<BackupSummary>("backup_restore", { recoveryKey }),
+  backupCompare: (recoveryKey: string) => invoke<CompareReport>("backup_compare", { recoveryKey }),
   setAsideUnreadable: () => invoke<void>("app_set_aside_unreadable"),
   customerDuplicates: () => invoke<DuplicatePair[]>("customer_duplicates"),
   customerMerge: (keep: number, remove: number) => invoke<CustomerSummary>("customer_merge", { keep, remove }),

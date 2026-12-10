@@ -1129,6 +1129,7 @@ pub fn run() {
             maint::backup_set_retention,
             maint::backup_pick_file,
             maint::backup_inspect,
+            maint::backup_compare,
             maint::backup_restore,
             maint::app_set_aside_unreadable,
             maint::customer_duplicates,

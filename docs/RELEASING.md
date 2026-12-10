@@ -25,6 +25,24 @@ the private key exists only on your computer and in a GitHub secret.
 If `updater-key.pub` is set but the secret is missing, the release fails on
 purpose (otherwise apps would wait for updates that can never be verified).
 
+## Before the first public release
+
+These are GitHub settings or purchases, not code. Do them once:
+
+1. **Require a reviewer for releases:** Settings → Environments → `release`
+   → tick **Required reviewers**, add yourself, **Save protection rules**.
+2. **Protect release tags:** Settings → Rules → Rulesets → **New ruleset →
+   New tag ruleset**. Name it `release tags`, set Enforcement to **Active**,
+   add the target pattern `v*`, tick **Restrict creations**, **Restrict
+   updates** and **Restrict deletions**, and add yourself to the bypass list.
+   **Create**.
+3. **Protect `main`:** Rulesets → **New branch ruleset** for `main`: require
+   a pull request and the CI checks to pass; block force pushes.
+4. **Private vulnerability reporting:** Settings → Security → turn on
+   **Private vulnerability reporting** (SECURITY.md points people there).
+5. **Code-signing certificate** (recommended; see below). Without it,
+   Windows SmartScreen warns on first install.
+
 ## Optional: code-signing certificate
 
 Windows SmartScreen trusts signed installers. With an OV/EV certificate as a

@@ -375,7 +375,7 @@ fn tax_mode(status: GstStatus, inter_state: bool) -> (TaxMode, &'static str) {
 
 fn clean_text(s: &str, max: usize) -> Option<String> {
     let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    (t.chars().count() <= max && !t.chars().any(char::is_control)).then_some(t)
+    (t.chars().count() <= max && !t.chars().any(crate::text::hidden)).then_some(t)
 }
 
 /// Place of supply and buyer for a GST bill. The tax type (CGST+SGST or
@@ -411,7 +411,9 @@ fn resolve_gst(
                     )
                 })?;
             let addr = b.address.trim().to_string();
-            if addr.chars().count() > 300 || addr.chars().any(|c| c.is_control() && c != '\n') {
+            if addr.chars().count() > 300
+                || addr.chars().any(|c| crate::text::hidden(c) && c != '\n')
+            {
                 return Err(AppError::validation(
                     "The customer's address can be at most 300 characters.",
                 ));
@@ -1301,7 +1303,7 @@ impl Core {
             }
             if p.reference
                 .as_ref()
-                .is_some_and(|x| x.chars().count() > 40 || x.chars().any(char::is_control))
+                .is_some_and(|x| x.chars().count() > 40 || x.chars().any(crate::text::hidden))
             {
                 return Err(AppError::validation("Payment reference is too long."));
             }
@@ -1535,7 +1537,7 @@ impl Core {
     ) -> AppResult<SavedBill> {
         let me = self.require(Permission::CancelInvoice)?;
         let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !(3..=200).contains(&reason.chars().count()) || reason.chars().any(char::is_control) {
+        if !(3..=200).contains(&reason.chars().count()) || reason.chars().any(crate::text::hidden) {
             return Err(AppError::validation(
                 "Write a short reason (3 to 200 characters).",
             ));
@@ -1677,7 +1679,7 @@ impl Core {
         let label: String = label
             .trim()
             .chars()
-            .filter(|c| !c.is_control())
+            .filter(|c| !crate::text::hidden(*c))
             .take(40)
             .collect();
         let json = draft.to_string();
@@ -1756,7 +1758,7 @@ impl Core {
         let note: String = note
             .trim()
             .chars()
-            .filter(|c| !c.is_control())
+            .filter(|c| !crate::text::hidden(*c))
             .take(300)
             .collect();
         let conn = self.conn();

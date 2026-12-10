@@ -92,6 +92,7 @@ const COMMANDS: &[&str] = &[
     "backup_set_retention",
     "backup_pick_file",
     "backup_inspect",
+    "backup_compare",
     "backup_restore",
     "app_set_aside_unreadable",
     "customer_duplicates",

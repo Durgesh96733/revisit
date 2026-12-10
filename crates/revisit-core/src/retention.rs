@@ -164,7 +164,7 @@ impl RetentionSettings {
         let offer_ok = |o: &Option<OfferTemplate>| -> Result<(), String> {
             if let Some(o) = o {
                 let n = o.label.trim().chars().count();
-                if n == 0 || n > 80 || o.label.chars().any(char::is_control) {
+                if n == 0 || n > 80 || o.label.chars().any(crate::text::hidden) {
                     return Err("Describe the offer in up to 80 characters.".into());
                 }
                 between(o.validity_days, 1, 90, "Offer valid for (days)")?;

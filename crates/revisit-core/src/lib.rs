@@ -30,6 +30,7 @@ pub mod retention;
 pub mod roles;
 pub mod setup;
 pub mod tax;
+pub mod text;
 
 pub use app::Core;
 pub use business::BusinessType;

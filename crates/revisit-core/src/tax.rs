@@ -270,7 +270,10 @@ fn fe(field: &'static str, message: impl Into<String>) -> FieldError {
 
 fn plain_text(s: &str, max: usize) -> Option<String> {
     let t = s.trim();
-    if t.is_empty() || t.chars().count() > max || t.chars().any(|c| c.is_control() && c != '\n') {
+    if t.is_empty()
+        || t.chars().count() > max
+        || t.chars().any(|c| crate::text::hidden(c) && c != '\n')
+    {
         None
     } else {
         Some(t.to_string())
@@ -403,7 +406,9 @@ impl Core {
             errs.push(fe("tradeName", "Enter the name printed on your bills."));
         }
         let address = input.address.trim().to_string();
-        if address.chars().count() > 300 || address.chars().any(|c| c.is_control() && c != '\n') {
+        if address.chars().count() > 300
+            || address.chars().any(|c| crate::text::hidden(c) && c != '\n')
+        {
             errs.push(fe("address", "Address can be at most 300 characters."));
         }
         let series = input.series.trim().to_ascii_uppercase();
@@ -504,7 +509,7 @@ impl Core {
         let me = self.require(Permission::ManageTax)?;
         let mut out = s.clone();
         out.signatory = s.signatory.trim().to_string();
-        if out.signatory.chars().count() > 60 || out.signatory.chars().any(char::is_control) {
+        if out.signatory.chars().count() > 60 || out.signatory.chars().any(crate::text::hidden) {
             return Err(AppError::Fields(vec![fe(
                 "signatory",
                 "The signatory name can be at most 60 characters.",
