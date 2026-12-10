@@ -1,0 +1,57 @@
+//! Build script: bakes the business type into the binary (so a tampered
+//! settings file can't change it) and registers the exact IPC command
+//! allow-list used by `capabilities/main.json`.
+
+const BUSINESS_TYPES: [&str; 5] = ["cafe", "salon", "gym", "boutique", "clinic"];
+
+/// Every command the UI may call. Anything not listed here (and granted in a
+/// capability file) is rejected by Tauri before it reaches our code.
+const COMMANDS: &[&str] = &[
+    "app_status",
+    "business_profile",
+    "login_users",
+    "begin_owner_setup",
+    "complete_owner_setup",
+    "cancel_owner_setup",
+    "login",
+    "logout",
+    "heartbeat",
+    "reauth",
+    "reset_owner_secret",
+    "list_users",
+    "create_user",
+    "set_user_active",
+    "set_idle_timeout",
+    "verify_audit_log",
+];
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=REVISIT_BUSINESS_TYPE");
+    let profile = std::env::var("PROFILE").unwrap_or_default();
+    let bt = match std::env::var("REVISIT_BUSINESS_TYPE") {
+        Ok(v) => v,
+        Err(_) if profile == "release" => {
+            panic!(
+                "REVISIT_BUSINESS_TYPE must be set for release builds (one of {BUSINESS_TYPES:?})"
+            )
+        }
+        Err(_) => {
+            println!(
+                "cargo:warning=REVISIT_BUSINESS_TYPE not set; using 'cafe' for this debug build"
+            );
+            "cafe".to_string()
+        }
+    };
+    assert!(
+        BUSINESS_TYPES.contains(&bt.as_str()),
+        "invalid REVISIT_BUSINESS_TYPE '{bt}'"
+    );
+    println!("cargo:rustc-env=REVISIT_BUSINESS_TYPE={bt}");
+    println!("cargo:rerun-if-changed=../../../profiles/{bt}.json");
+
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .expect("tauri build failed");
+}

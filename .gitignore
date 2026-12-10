@@ -1,0 +1,36 @@
+# Dependencies & builds
+node_modules/
+target/
+dist/
+apps/desktop/src-tauri/gen/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+*.dev-key
+tauri-signing*.key
+
+# Data, backups, exports
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.revisit-backup
+*.csv
+*.xlsx
+!profiles/**/*.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Icons are generated from icons/icon.svg (npm run icons)
+apps/desktop/src-tauri/icons/*
+!apps/desktop/src-tauri/icons/icon.svg

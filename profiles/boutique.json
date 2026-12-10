@@ -1,0 +1,120 @@
+{
+  "$schema": "./profile.schema.json",
+  "schemaVersion": 1,
+  "id": "boutique",
+  "displayName": "Boutique",
+  "productName": "Revisit Boutique",
+  "accentColor": "#7C3AED",
+  "terminology": {
+    "customer": "Customer",
+    "customers": "Customers",
+    "item": "Product",
+    "items": "Products",
+    "catalogHeadline": "What do you sell?"
+  },
+  "modules": [
+    "variants",
+    "stock",
+    "creditNotes",
+    "alterations"
+  ],
+  "retention": {
+    "regularWindowDays": 180,
+    "regularMinVisits": 3,
+    "overdueDays": 90,
+    "minGapFloorDays": 21,
+    "useFollowUpDate": false
+  },
+  "winbackOffer": {
+    "text": "10% off your next purchase",
+    "kind": "percent",
+    "valueBp": 1000,
+    "maxPaise": 50000,
+    "validityDays": 21
+  },
+  "loyalty": {
+    "enabled": true,
+    "milestones": [
+      {
+        "visit": 5,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 500,
+          "maxPaise": 10000
+        }
+      },
+      {
+        "visit": 10,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 1000,
+          "maxPaise": 50000
+        }
+      },
+      {
+        "visit": 25,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 1500,
+          "maxPaise": 100000
+        }
+      }
+    ],
+    "everyN": null
+  },
+  "defaultGstRateBp": 500,
+  "catalogTemplates": [
+    {
+      "name": "Kurti",
+      "type": "product",
+      "pricePaise": 89900,
+      "category": "Women",
+      "gstRateBp": 500,
+      "variants": [
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "stock": 0
+    },
+    {
+      "name": "Saree",
+      "type": "product",
+      "pricePaise": 219900,
+      "category": "Women",
+      "gstRateBp": 500,
+      "stock": 0
+    },
+    {
+      "name": "Dupatta",
+      "type": "product",
+      "pricePaise": 39900,
+      "category": "Accessories",
+      "gstRateBp": 500,
+      "stock": 0
+    },
+    {
+      "name": "Men's Kurta",
+      "type": "product",
+      "pricePaise": 119900,
+      "category": "Men",
+      "gstRateBp": 500,
+      "variants": [
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ],
+      "stock": 0
+    },
+    {
+      "name": "Alteration",
+      "type": "service",
+      "pricePaise": 15000,
+      "category": "Services",
+      "gstRateBp": 500,
+      "durationMin": 0
+    }
+  ]
+}

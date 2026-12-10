@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/revisit-core", "apps/desktop/src-tauri"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.89"
+license = "UNLICENSED"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# PIN hashing is unusably slow unoptimised; keep dev builds responsive.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

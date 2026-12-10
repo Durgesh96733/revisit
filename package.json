@@ -1,0 +1,21 @@
+{
+  "name": "revisit",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/core",
+    "apps/desktop"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "check:profiles": "node scripts/check-profiles.mjs",
+    "check:security-config": "node scripts/check-security-config.mjs",
+    "test:csp": "node scripts/csp-browser-test.mjs",
+    "icons": "tauri icon apps/desktop/src-tauri/icons/icon.svg -o apps/desktop/src-tauri/icons"
+  }
+}

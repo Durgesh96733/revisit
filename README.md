@@ -1,1 +1,113 @@
-# revisit
+# Revisit — billing + customer retention for local businesses
+
+Revisit is a Windows desktop app for cafés, salons, gyms, boutiques and clinics.
+Staff bill customers at the counter; because every bill is linked to a customer,
+Revisit notices when regulars stop coming and helps win them back.
+
+> **Status: Phase 1 (Foundation) of 7.** The secure core is in place: encrypted
+> database, owner PIN + Recovery Key, staff roles, audit log, locked-down app
+> shell, and CI that builds all five installers. Billing, the catalog, the
+> retention engine and WhatsApp messaging arrive in Phases 2–5. See
+> [CHANGELOG.md](CHANGELOG.md).
+
+## Download
+
+Pick your business and download only that installer. No admin rights needed.
+
+| I run a… | Installer |
+|---|---|
+| Café | [Revisit-Cafe-Setup.exe](https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Cafe-Setup.exe) |
+| Salon | [Revisit-Salon-Setup.exe](https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Salon-Setup.exe) |
+| Gym | [Revisit-Gym-Setup.exe](https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Gym-Setup.exe) |
+| Boutique | [Revisit-Boutique-Setup.exe](https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Boutique-Setup.exe) |
+| Clinic | [Revisit-Clinic-Setup.exe](https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Clinic-Setup.exe) |
+
+
+
+**System requirements:** Windows 10 (21H2 or later) or Windows 11, 64-bit.
+The installer fetches Microsoft WebView2 automatically if it is missing.
+
+### Verify your download
+
+The installers are **not yet code-signed** (planned for Phase 6), so Windows
+SmartScreen may show "Unknown publisher". Before running the installer, check
+it matches the published checksum:
+
+1. Download `SHA256SUMS.txt` from the same release.
+2. In PowerShell, in your Downloads folder, run:
+   ```powershell
+   Get-FileHash .\Revisit-Salon-Setup.exe -Algorithm SHA256
+   ```
+3. The `Hash` must exactly match the line for that file in `SHA256SUMS.txt`.
+   If it doesn't, do not run it.
+
+## Your data and your Recovery Key
+
+- Everything is stored **only on your computer**, in an encrypted database.
+  Revisit has no telemetry and works offline.
+- The database key is protected by Windows for your Windows user account.
+  Copying the data file to another computer is useless without it.
+- During setup you get a **Recovery Key** (`XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`).
+  It is the only way to reset a forgotten owner PIN or restore a backup on a
+  new computer. There is **no master password and no backdoor**. Print it and
+  keep it somewhere safe.
+
+## For developers
+
+### Repository layout
+
+```
+apps/desktop            Tauri 2 app: React + TypeScript UI (src/) and Rust shell (src-tauri/)
+crates/revisit-core     Rust backend core: encrypted DB, auth, roles, audit log (fully unit-tested)
+packages/core           Shared TypeScript domain logic (profiles now; pricing, tax, retention later)
+profiles/*.json         Per-business config: labels, defaults, catalog templates, modules
+scripts/                CI checks (security config, CSP browser test, profiles)
+docs/                   User guides (Phase 6)
+.github/workflows       CI, CodeQL, secret scanning, release
+```
+
+### Prerequisites
+
+- Node.js 22+, Rust stable (1.89+)
+- Windows: Visual Studio Build Tools (C++), Strawberry Perl (for SQLCipher's OpenSSL build)
+- Linux (UI development only): `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev`
+
+### Common commands
+
+```bash
+npm ci
+npm run icons                   # generate app icons from icons/icon.svg (once)
+npm test                         # TypeScript tests
+npm run check:security-config    # static security checks
+npm run test:csp                 # proves the CSP blocks inline script (needs Chrome)
+cargo test --workspace           # Rust tests
+
+# Run the app (pick a business type; defaults to cafe in debug builds)
+cd apps/desktop
+REVISIT_BUSINESS_TYPE=salon npx tauri dev --config src-tauri/tauri.salon.conf.json
+
+# Build one installer (Windows)
+$env:REVISIT_BUSINESS_TYPE="salon"; npx tauri build --bundles nsis --config src-tauri/tauri.salon.conf.json
+```
+
+Release builds refuse to compile without `REVISIT_BUSINESS_TYPE`, and refuse to
+compile on non-Windows platforms (the DB key protection is Windows DPAPI).
+
+### Enable the secret-scanning pre-commit hook
+
+```bash
+git config core.hooksPath .githooks   # requires gitleaks on PATH
+```
+
+### Releasing
+
+Push a tag `vX.Y.Z` that matches `version` in `apps/desktop/src-tauri/tauri.conf.json`.
+The release workflow builds the five installers, an SBOM and `SHA256SUMS.txt`,
+and publishes them. Protect `v*` tags and the `release` environment in the
+repository settings so only maintainers can publish.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for the full checklist and how each item is
+handled, and how to report a vulnerability. Design decisions are recorded in
+[DECISIONS.md](DECISIONS.md).

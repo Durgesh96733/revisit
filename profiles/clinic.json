@@ -1,0 +1,73 @@
+{
+  "$schema": "./profile.schema.json",
+  "schemaVersion": 1,
+  "id": "clinic",
+  "displayName": "Clinic",
+  "productName": "Revisit Clinic",
+  "accentColor": "#047857",
+  "terminology": {
+    "customer": "Patient",
+    "customers": "Patients",
+    "item": "Service",
+    "items": "Services",
+    "catalogHeadline": "What services do you offer?"
+  },
+  "modules": [
+    "followUpDate"
+  ],
+  "retention": {
+    "regularWindowDays": 365,
+    "regularMinVisits": 3,
+    "overdueDays": null,
+    "minGapFloorDays": 7,
+    "useFollowUpDate": true
+  },
+  "winbackOffer": null,
+  "loyalty": {
+    "enabled": false,
+    "milestones": [],
+    "everyN": null
+  },
+  "defaultGstRateBp": 0,
+  "catalogTemplates": [
+    {
+      "name": "Consultation",
+      "type": "service",
+      "pricePaise": 50000,
+      "category": "Consultation",
+      "gstRateBp": 0,
+      "durationMin": 15,
+      "gstExempt": true
+    },
+    {
+      "name": "Follow-up Consultation",
+      "type": "service",
+      "pricePaise": 30000,
+      "category": "Consultation",
+      "gstRateBp": 0,
+      "durationMin": 10,
+      "gstExempt": true
+    },
+    {
+      "name": "Dressing",
+      "type": "service",
+      "pricePaise": 20000,
+      "category": "Procedures",
+      "gstRateBp": 0,
+      "durationMin": 15,
+      "gstExempt": true
+    },
+    {
+      "name": "Injection",
+      "type": "service",
+      "pricePaise": 15000,
+      "category": "Procedures",
+      "gstRateBp": 0,
+      "durationMin": 10,
+      "gstExempt": true
+    }
+  ],
+  "messagingRestrictions": {
+    "noHealthDetails": true
+  }
+}

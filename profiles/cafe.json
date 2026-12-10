@@ -1,0 +1,123 @@
+{
+  "$schema": "./profile.schema.json",
+  "schemaVersion": 1,
+  "id": "cafe",
+  "displayName": "Café",
+  "productName": "Revisit Café",
+  "accentColor": "#B45309",
+  "terminology": {
+    "customer": "Customer",
+    "customers": "Customers",
+    "item": "Product",
+    "items": "Products",
+    "catalogHeadline": "What do you sell?"
+  },
+  "modules": [
+    "quickTiles",
+    "tableToken",
+    "repeatLastOrder"
+  ],
+  "retention": {
+    "regularWindowDays": 60,
+    "regularMinVisits": 3,
+    "overdueDays": 21,
+    "minGapFloorDays": 3,
+    "useFollowUpDate": false
+  },
+  "winbackOffer": {
+    "text": "10% off your next visit",
+    "kind": "percent",
+    "valueBp": 1000,
+    "maxPaise": 10000,
+    "validityDays": 14
+  },
+  "loyalty": {
+    "enabled": true,
+    "milestones": [
+      {
+        "visit": 5,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 500,
+          "maxPaise": 10000
+        }
+      },
+      {
+        "visit": 10,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 1000,
+          "maxPaise": 20000
+        }
+      },
+      {
+        "visit": 25,
+        "reward": {
+          "kind": "percent",
+          "valueBp": 1500,
+          "maxPaise": 40000
+        }
+      }
+    ],
+    "everyN": null
+  },
+  "defaultGstRateBp": 500,
+  "catalogTemplates": [
+    {
+      "name": "Espresso",
+      "type": "product",
+      "pricePaise": 9000,
+      "category": "Coffee",
+      "gstRateBp": 500
+    },
+    {
+      "name": "Cappuccino",
+      "type": "product",
+      "pricePaise": 15000,
+      "category": "Coffee",
+      "gstRateBp": 500
+    },
+    {
+      "name": "Cafe Latte",
+      "type": "product",
+      "pricePaise": 16000,
+      "category": "Coffee",
+      "gstRateBp": 500
+    },
+    {
+      "name": "Cold Coffee",
+      "type": "product",
+      "pricePaise": 18000,
+      "category": "Coffee",
+      "gstRateBp": 500
+    },
+    {
+      "name": "Masala Chai",
+      "type": "product",
+      "pricePaise": 4000,
+      "category": "Tea",
+      "gstRateBp": 500
+    },
+    {
+      "name": "Veg Sandwich",
+      "type": "product",
+      "pricePaise": 14000,
+      "category": "Food",
+      "gstRateBp": 500
+    },
+    {
+      "name": "Cheese Grilled Sandwich",
+      "type": "product",
+      "pricePaise": 17000,
+      "category": "Food",
+      "gstRateBp": 500
+    },
+    {
+      "name": "Chocolate Brownie",
+      "type": "product",
+      "pricePaise": 12000,
+      "category": "Desserts",
+      "gstRateBp": 500
+    }
+  ]
+}

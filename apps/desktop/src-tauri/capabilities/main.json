@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The only capability. Grants the main window exactly the Revisit commands it needs and nothing from Tauri core (no fs, shell, http, opener, dialog).",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-app-status",
+    "allow-business-profile",
+    "allow-login-users",
+    "allow-begin-owner-setup",
+    "allow-complete-owner-setup",
+    "allow-cancel-owner-setup",
+    "allow-login",
+    "allow-logout",
+    "allow-heartbeat",
+    "allow-reauth",
+    "allow-reset-owner-secret",
+    "allow-list-users",
+    "allow-create-user",
+    "allow-set-user-active",
+    "allow-set-idle-timeout",
+    "allow-verify-audit-log"
+  ]
+}

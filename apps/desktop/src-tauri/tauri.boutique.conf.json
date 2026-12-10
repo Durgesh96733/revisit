@@ -1,0 +1,18 @@
+{
+  "productName": "Revisit Boutique",
+  "identifier": "in.revisit.boutique",
+  "mainBinaryName": "revisit-boutique",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Revisit Boutique",
+        "width": 1280,
+        "height": 760,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "center": true
+      }
+    ]
+  }
+}

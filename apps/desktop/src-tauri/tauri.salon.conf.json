@@ -1,0 +1,18 @@
+{
+  "productName": "Revisit Salon",
+  "identifier": "in.revisit.salon",
+  "mainBinaryName": "revisit-salon",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Revisit Salon",
+        "width": 1280,
+        "height": 760,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "center": true
+      }
+    ]
+  }
+}

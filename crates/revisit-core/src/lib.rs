@@ -1,0 +1,22 @@
+//! Revisit backend core: encrypted storage, authentication, roles and the
+//! audit log. Pure Rust with no UI dependency so it can be tested on any OS.
+
+#![forbid(unsafe_op_in_unsafe_fn)]
+
+pub mod app;
+pub mod audit;
+pub mod auth;
+pub mod business;
+pub mod db;
+pub mod error;
+pub mod fsutil;
+pub mod keystore;
+pub mod roles;
+
+pub use app::Core;
+pub use business::BusinessType;
+pub use error::{AppError, AppResult};
+pub use roles::{Permission, Role};
+
+#[cfg(test)]
+mod tests;

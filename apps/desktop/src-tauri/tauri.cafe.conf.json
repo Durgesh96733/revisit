@@ -1,0 +1,18 @@
+{
+  "productName": "Revisit Cafe",
+  "identifier": "in.revisit.cafe",
+  "mainBinaryName": "revisit-cafe",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Revisit Cafe",
+        "width": 1280,
+        "height": 760,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "center": true
+      }
+    ]
+  }
+}
