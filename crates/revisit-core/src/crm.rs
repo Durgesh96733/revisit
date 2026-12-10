@@ -424,7 +424,31 @@ impl Core {
         }
         let v = customers::validate(&input, today).expect("checked");
         let conn = self.conn();
+        // Changing a birthday once set needs a manager or the owner (it
+        // decides birthday offers) and is logged.
+        let old_dob: (Option<u32>, Option<u32>, Option<i64>) = conn.query_row(
+            "SELECT dob_day, dob_month, dob_year FROM customers WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let dob_changed = old_dob.0.is_some()
+            && (old_dob.0, old_dob.1, old_dob.2) != (v.dob_day, v.dob_month, v.dob_year);
+        if dob_changed && me.role == Role::Staff {
+            return Err(AppError::validation(
+                "Only the owner or a manager can change a birthday once it's saved.",
+            ));
+        }
         let tx = conn.unchecked_transaction()?;
+        if dob_changed {
+            audit::append(
+                &tx,
+                Some(me.user_id),
+                "customer.dob_changed",
+                "customer",
+                &id.to_string(),
+                json!({}),
+            )?;
+        }
         tx.execute(
             "UPDATE customers SET name = ?2, dob_day = ?3, dob_month = ?4, dob_year = ?5, anniversary_day = ?6,
                     anniversary_month = ?7, notes = ?8, updated_at = ?9 WHERE id = ?1",
@@ -576,11 +600,49 @@ impl Core {
         let id = customers::find_by_phone(&conn, &p)?.ok_or_else(|| {
             AppError::validation("No member with this number. Add them at the counter first.")
         })?;
+        // Members need a usable membership; people who never had one can
+        // still be checked in (day pass, trial).
+        let all = crate::modules::memberships_of(&conn, id, today)?;
+        let gym: Vec<_> = all.iter().filter(|m| m.covers_item_id.is_none()).collect();
+        let usable = gym.iter().find(|m| m.usable);
+        let ever: bool = conn
+            .query_row(
+                "SELECT 1 FROM memberships WHERE customer_id = ?1 AND covers_item_id IS NULL AND status <> 'cancelled'",
+                [id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if ever && usable.is_none() {
+            let why = if gym.iter().any(|m| m.status == "frozen") {
+                "This membership is paused. Unpause it first (owner or manager)."
+            } else if gym.iter().any(|m| {
+                m.status == "active" && m.sessions_left == Some(0) && m.end_on >= today.iso()
+            }) {
+                "No sessions left on this membership. Renew at the counter."
+            } else {
+                "This membership has ended. Renew at the counter."
+            };
+            return Err(AppError::validation(why));
+        }
         let tx = conn.unchecked_transaction()?;
         let added = tx.execute(
             "INSERT INTO visits (customer_id, date, source) VALUES (?1, ?2, 'checkin') ON CONFLICT DO NOTHING",
             params![id, today.iso()],
         )?;
+        if let Some(m) = usable {
+            let used = tx.execute(
+                "INSERT INTO membership_uses (membership_id, used_on, source, user_id) VALUES (?1, ?2, 'checkin', ?3)
+                 ON CONFLICT DO NOTHING",
+                params![m.id, today.iso(), me.user_id],
+            )?;
+            if used > 0 {
+                tx.execute(
+                    "UPDATE memberships SET sessions_left = sessions_left - 1 WHERE id = ?1 AND sessions_left > 0",
+                    [m.id],
+                )?;
+            }
+        }
         if added > 0 {
             audit::append(
                 &tx,

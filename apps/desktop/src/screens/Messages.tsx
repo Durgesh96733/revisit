@@ -7,6 +7,10 @@ const KIND = {
   birthday: "msg.kindBirthday",
   anniversary: "msg.kindAnniversary",
   report: "msg.kindReport",
+  renewal: "msg.kindRenewal",
+  appointment: "msg.kindAppointment",
+  followup: "msg.kindFollowup",
+  alteration: "msg.kindAlteration",
 } as const;
 
 /** Today's WhatsApp messages. Assisted mode: one Send button per message,

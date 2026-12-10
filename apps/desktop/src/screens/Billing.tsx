@@ -6,6 +6,8 @@ import {
   fieldErrors,
   isApiError,
   type BillDraft,
+  type BillExtras,
+  type Membership,
   type BillingSettings,
   type BillPreview,
   type CustomerSummary,
@@ -27,6 +29,7 @@ interface Line {
   qty: number;
   discount: Discount;
   staffId: number | null;
+  useMembership?: number | null;
 }
 
 /** What gets held ("parked"). Plain data only. */
@@ -61,6 +64,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
   const [lookupDone, setLookupDone] = useState(false);
   const [applyReward, setApplyReward] = useState<number | null>(null);
   const [offerCode, setOfferCode] = useState<string | null>(null);
+  const [extras, setExtras] = useState<BillExtras>({ tableToken: null, followUpOn: null, alterationDue: null });
   const [preview, setPreview] = useState<BillPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [mode, setMode] = useState<PaymentMode>("cash");
@@ -75,6 +79,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
   const [held, setHeld] = useState<{ id: number; label: string }[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
   const showStaff = profile.modules.includes("staffServed");
+  const mod = (m: string) => profile.modules.includes(m);
 
   const reloadHeld = useCallback(() => api.parkedList().then((h) => setHeld(h.map(({ id, label }) => ({ id, label }))), () => {}), []);
 
@@ -95,11 +100,14 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
   const draft: BillDraft = useMemo(
     () => ({
       customerId: customer?.id ?? null,
-      lines: lines.map(({ itemId, variant, qty, discount, staffId }) => ({ itemId, variant, qty, discount, staffId })),
+      lines: lines.map(({ itemId, variant, qty, discount, staffId, useMembership }) => ({
+        itemId, variant, qty, discount, staffId, useMembership: useMembership ?? null,
+      })),
       applyMilestone: applyReward,
       offerCode,
+      extras,
     }),
-    [customer, lines, applyReward, offerCode],
+    [customer, lines, applyReward, offerCode, extras],
   );
 
   // The backend computes every total; the screen only shows them.
@@ -164,6 +172,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
     setCustomer(null);
     setApplyReward(null);
     setOfferCode(null);
+    setExtras({ tableToken: null, followUpOn: null, alterationDue: null });
     setReceived("");
     setSplit(false);
     setSplitCash("");
@@ -319,6 +328,21 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
           <input className="input" inputMode="tel" maxLength={16} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("bill.mobileHint")} />
         </label>
         {customer && <CustomerBanner c={customer} role={role} />}
+        {preview && <MembershipInfo list={preview.memberships} />}
+        {customer && lines.length === 0 && mod("repeatLastOrder") && (
+          <button
+            className="btn-ghost w-full"
+            onClick={async () => {
+              const last = await api.lastOrder(customer.id).catch(() => []);
+              const byId = new Map(items.map((i) => [i.id, i]));
+              setLines(last.filter(([id]) => byId.has(id)).map(([id, variant, qty]) => ({
+                key: nextKey++, itemId: id, name: byId.get(id)!.name, variant, qty, discount: { kind: "none" }, staffId: null,
+              })));
+            }}
+          >
+            {t("bill.repeatLast")}
+          </button>
+        )}
         {lookupDone && !customer && <QuickAdd phone={phone} customerWord={cust} onAdded={setCustomer} />}
 
         {offer && (
@@ -360,6 +384,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
               line={l}
               amount={preview?.calc.lines[idx]}
               staff={showStaff ? staff : null}
+              packages={(preview?.memberships ?? []).filter((m) => m.usable && m.coversItemId === l.itemId)}
               onChange={(p) => update(l.key, p)}
               onRemove={() => remove(l.key)}
             />
@@ -367,6 +392,25 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
           {lines.length === 0 && <li className="py-6 text-center text-slate-500">{t("bill.empty")}</li>}
         </ul>
 
+        {(mod("tableToken") || (customer && (mod("followUpDate") || mod("alterations")))) && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {mod("tableToken") && (
+              <label className="block text-sm">{t("bill.token")}
+                <input className="input" maxLength={8} value={extras.tableToken ?? ""} onChange={(e) => setExtras({ ...extras, tableToken: e.target.value || null })} />
+              </label>
+            )}
+            {customer && mod("followUpDate") && (
+              <label className="block text-sm">{t("bill.followUp")}
+                <input className="input" type="date" value={extras.followUpOn ?? ""} onChange={(e) => setExtras({ ...extras, followUpOn: e.target.value || null })} />
+              </label>
+            )}
+            {customer && mod("alterations") && (
+              <label className="block text-sm">{t("bill.alteration")}
+                <input className="input" type="date" value={extras.alterationDue ?? ""} onChange={(e) => setExtras({ ...extras, alterationDue: e.target.value || null })} />
+              </label>
+            )}
+          </div>
+        )}
         {previewError && <p className="err" role="alert">{previewError}</p>}
         {preview && <Totals p={preview} />}
 
@@ -488,12 +532,33 @@ function QuickAdd({ phone, customerWord, onAdded }: { phone: string; customerWor
   );
 }
 
+function MembershipInfo({ list }: { list: Membership[] }) {
+  const shown = list.filter((m) => m.status !== "cancelled");
+  if (shown.length === 0) return null;
+  return (
+    <div className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100">
+      {shown.map((m) => (
+        <div key={m.id}>
+          <span className="font-semibold">{m.name}</span>{" "}
+          {m.status === "frozen"
+            ? t("bill.memberPaused")
+            : m.usable
+              ? t("bill.memberActive", { days: m.daysLeft })
+              : m.daysLeft < 0 ? t("bill.memberEnded") : t("bill.memberNotUsable")}
+          {m.sessionsLeft !== null && ` · ${t("bill.sessionsLeft", { n: m.sessionsLeft })}`}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function LineRow({
-  line, amount, staff, onChange, onRemove,
+  line, amount, staff, packages, onChange, onRemove,
 }: {
   line: Line;
   amount?: { grossPaise: number; lineDiscountPaise: number };
   staff: [number, string][] | null;
+  packages: Membership[];
   onChange: (p: Partial<Line>) => void;
   onRemove: () => void;
 }) {
@@ -542,6 +607,16 @@ function LineRow({
         ) : (
           <button className="text-accent underline" onClick={() => setDiscOpen(true)}>{t("bill.addDiscount")}</button>
         )}
+        {packages.map((p) => (
+          <label key={p.id} className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={line.useMembership === p.id}
+              onChange={(e) => onChange({ useMembership: e.target.checked ? p.id : null, discount: { kind: "none" } })}
+            />
+            {t("bill.usePackage", { name: p.name, n: p.sessionsLeft ?? 0 })}
+          </label>
+        ))}
         <button className="ml-auto text-red-700 underline" onClick={onRemove}>{t("bill.remove")}</button>
       </div>
     </li>

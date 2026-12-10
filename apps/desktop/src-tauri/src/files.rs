@@ -54,6 +54,18 @@ pub async fn save_text(
     extension: &str,
     content: String,
 ) -> AppResult<bool> {
+    save_bytes(window, title, default_name, extension, content.into_bytes()).await
+}
+
+/// Ask where to save a file (OS dialog only; the name is a suggestion the
+/// user can change) and write the bytes. Returns false if cancelled.
+pub async fn save_bytes(
+    window: &tauri::WebviewWindow,
+    title: &str,
+    default_name: &str,
+    extension: &str,
+    content: Vec<u8>,
+) -> AppResult<bool> {
     let Some(handle) = rfd::AsyncFileDialog::new()
         .set_title(title)
         .set_file_name(default_name)
@@ -65,7 +77,7 @@ pub async fn save_text(
         return Ok(false);
     };
     let path = handle.path().to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, content.as_bytes()))
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, &content))
         .await
         .map_err(|_| AppError::Internal("write task".into()))??;
     Ok(true)

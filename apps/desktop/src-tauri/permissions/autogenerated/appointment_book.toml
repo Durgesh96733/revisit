@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-appointment-book"
+description = "Enables the appointment_book command without any pre-configured scope."
+commands.allow = ["appointment_book"]
+
+[[permission]]
+identifier = "deny-appointment-book"
+description = "Denies the appointment_book command without any pre-configured scope."
+commands.deny = ["appointment_book"]

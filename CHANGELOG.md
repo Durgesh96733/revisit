@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Phase 5 — Business modules, roles, reports
+- Gym: memberships with start/end dates, renewals that start after the current one ends, pause/resume (manager+), check-in refuses ended or paused memberships, renewal reminders 7 days before and on the last day, "ending this week" list.
+- Salon: appointment book (day view, by staff, no double-booking, reminder the day before); prepaid packages — tick "use package" on the bill and a session is used.
+- Café: table/token number on the bill, "repeat last order" for a regular.
+- Boutique: stock count per item and size, low-stock warning level, sales and cancelled bills move stock, "Correct count" with a reason, stock movements report; "alteration ready" date with a pickup message.
+- Clinic: next follow-up date on the bill and a plain reminder on that day (no health details).
+- Reports for owner/manager: dashboard tiles (today's sales, new vs returning, bills without customer details, regulars and at-risk, win-back results, money won back), plus sales by day/item/staff/user, payment modes, discounts and rewards, GST by rate, HSN/SAC summary, new customers, stock movements. Save as Excel or CSV, or print.
+- Exports are safe to open in Excel (formula cells are neutralised); the customer list is owner-only with PIN and logged.
+- Staff: see "My bills today"; can add at most 40 new customers a day; can't change a saved birthday.
+- Offers and loyalty rewards no longer combine on one bill unless the owner allows it.
+- Fix: editing an item in Catalog no longer resets its stock.
+
 ### Phase 4 — Retention engine + messaging
 - Customer status from their own visit pattern: new, active, at risk, overdue, lapsed; settings per business.
 - Messages to send today: win-back nudges with a single-use offer, birthday and anniversary wishes (Feb 29 handled), the weekly summary to the owner.

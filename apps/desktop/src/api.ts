@@ -34,6 +34,8 @@ export interface ItemInput {
   sessions: number | null;
   variants: string[];
   stock: number | null;
+  coversItemId?: number | null;
+  lowStockAt?: number | null;
 }
 export interface Item extends ItemInput { id: number; active: boolean }
 export interface FieldError { field: string; message: string }
@@ -64,6 +66,7 @@ export interface BillingSettings {
   allowWalkin?: boolean;
   staffDiscountCapBp?: number;
   managerDiscountCapBp?: number;
+  allowOfferStacking?: boolean;
 }
 export interface MessagingSettings {
   mode: "assisted" | "automatic";
@@ -86,8 +89,14 @@ export interface GstMeta {
 // ---------------------------------------------------------------- Phase 3: billing
 
 export type Discount = { kind: "none" } | { kind: "percent"; value: number } | { kind: "flat"; value: number };
-export interface BillLineInput { itemId: number; variant: string | null; qty: number; discount: Discount; staffId: number | null }
-export interface BillDraft { customerId: number | null; lines: BillLineInput[]; applyMilestone: number | null; offerCode: string | null }
+export interface BillLineInput { itemId: number; variant: string | null; qty: number; discount: Discount; staffId: number | null; useMembership: number | null }
+export interface BillExtras { tableToken: string | null; followUpOn: string | null; alterationDue: string | null }
+export interface BillDraft { customerId: number | null; lines: BillLineInput[]; applyMilestone: number | null; offerCode: string | null; extras: BillExtras }
+export interface Membership {
+  id: number; customerId: number; customerName: string; name: string; coversItemId: number | null;
+  startOn: string; endOn: string; sessionsTotal: number | null; sessionsLeft: number | null;
+  status: "active" | "frozen" | "cancelled"; frozenOn: string | null; usable: boolean; daysLeft: number;
+}
 export interface OfferChoice { code: string; label: string; validTo: string; amountPaise: number }
 export interface PaymentInput { mode: PaymentMode; amountPaise: number; reference: string | null }
 export interface SaveBillInput {
@@ -115,6 +124,7 @@ export interface BillPreview {
   loyaltyAppliedPaise: number;
   offersAvailable: OfferChoice[];
   offerAppliedPaise: number;
+  memberships: Membership[];
   needsApproval: boolean;
   discountCapBp: number | null;
 }
@@ -147,7 +157,7 @@ export interface BillDetail {
   subtotalPaise: number; discountPaise: number; loyaltyPaise: number; taxablePaise: number;
   cgstPaise: number; sgstPaise: number; igstPaise: number; roundoffPaise: number; totalPaise: number;
   pricesIncludeTax: boolean; cancelsNumber: string | null; cancelledByNumber: string | null; cancelReason: string | null;
-  offerLabel: string | null; offerPaise: number;
+  offerLabel: string | null; offerPaise: number; extras: BillExtras;
 }
 export interface Receipt {
   business: BusinessDetails; logo: string | null; footer: string; paperWidthMm: number; bill: BillDetail;
@@ -181,7 +191,7 @@ export interface LoyaltySettings {
 
 export type CustomerStatus = "new" | "active" | "atRisk" | "overdue" | "lapsed";
 export type CustomerFilter = "all" | "regular" | "atRisk" | "overdue" | "lapsed" | "birthdays" | "noConsent";
-export type MessageKind = "winback" | "birthday" | "anniversary" | "report";
+export type MessageKind = "winback" | "birthday" | "anniversary" | "report" | "renewal" | "appointment" | "followup" | "alteration";
 export interface QueueItem {
   id: number; customerId: number | null; name: string; phone: string; kind: MessageKind; body: string;
   status: "queued" | "opened" | "sent" | "skipped" | "failed" | "cancelled"; mode: "assisted" | "cloud" | null;
@@ -234,11 +244,37 @@ export interface RetentionSettings {
 }
 export interface CloudConfig {
   phoneNumberId: string; wabaId: string; language: string; templateWinback: string; templateBirthday: string;
-  templateAnniversary: string; templateReport: string; tokenHint: string; pausedReason: string | null;
+  templateAnniversary: string; templateReport: string; templateReminder?: string; tokenHint: string; pausedReason: string | null;
 }
 export interface CloudSetup {
   phoneNumberId: string; wabaId: string; language: string; templateWinback: string; templateBirthday: string;
-  templateAnniversary: string; templateReport: string; token: string;
+  templateAnniversary: string; templateReport: string; templateReminder: string; token: string;
+}
+
+// ---------------------------------------------------------------- Phase 5: modules + reports
+
+export interface Appointment {
+  id: number; customerId: number; customerName: string; customerPhone: string | null; itemName: string | null;
+  staffName: string | null; staffId: number | null; startsAt: number; time: string; durationMin: number;
+  status: "booked" | "done" | "cancelled" | "no_show";
+}
+export interface AppointmentInput {
+  customerId: number; itemId: number | null; staffId: number | null; date: string; startMin: number; durationMin: number | null;
+}
+export interface StockRow { itemId: number; name: string; variant: string | null; stock: number; lowStockAt: number | null; low: boolean }
+export type ReportKind =
+  | "salesByDay" | "salesByItem" | "salesByStaff" | "salesByUser" | "paymentModes" | "gstByRate" | "hsnSummary"
+  | "discounts" | "newCustomers" | "stockMovements" | "customerList";
+export interface ReportTable {
+  title: string; from: string; to: string;
+  columns: { label: string; kind: "text" | "int" | "money" }[];
+  rows: (string | number)[][];
+  totals: (number | null)[];
+}
+export interface Dashboard {
+  date: string; salesPaise: number; bills: number; newCustomers: number; returningCustomers: number; walkinBp: number;
+  regulars: number; atRisk: number; winbacks30d: number; cameBack30d: number; recoveredMonthPaise: number;
+  recoveredAllTimePaise: number; lowStock: number; membershipsExpiring7d: number; appointmentsToday: number; messagesWaiting: number;
 }
 
 export interface ApiError {
@@ -339,6 +375,20 @@ export const api = {
   customerSetConsent: (id: number, consent: boolean) => invoke<void>("customer_set_consent", { id, consent }),
   customerErase: (id: number) => invoke<void>("customer_erase", { id }),
   customerCheckin: (phone: string) => invoke<CustomerSummary>("customer_checkin", { phone }),
+
+  membershipsFor: (customerId: number) => invoke<Membership[]>("memberships_for", { customerId }),
+  membershipsExpiring: () => invoke<Membership[]>("memberships_expiring"),
+  membershipFreeze: (id: number, freeze: boolean) => invoke<void>("membership_freeze", { id, freeze }),
+  appointmentsForDay: (date: string) => invoke<Appointment[]>("appointments_for_day", { date }),
+  appointmentBook: (appointment: AppointmentInput) => invoke<number>("appointment_book", { appointment }),
+  appointmentSetStatus: (id: number, status: Appointment["status"]) => invoke<void>("appointment_set_status", { id, status }),
+  stockList: () => invoke<StockRow[]>("stock_list"),
+  stockAdjust: (itemId: number, variant: string | null, count: number, note: string) => invoke<void>("stock_adjust", { itemId, variant, count, note }),
+  lastOrder: (customerId: number) => invoke<[number, string | null, number][]>("last_order", { customerId }),
+  dashboard: () => invoke<Dashboard>("dashboard"),
+  report: (kind: ReportKind, from: string, to: string) => invoke<ReportTable>("report", { kind, from, to }),
+  reportExport: (kind: ReportKind, from: string, to: string, format: "csv" | "xlsx") => invoke<boolean>("report_export", { kind, from, to, format }),
+  myDay: () => invoke<ReportTable>("my_day"),
 };
 
 /** Field-level errors from an API error, keyed by field name. */

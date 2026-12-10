@@ -112,6 +112,9 @@ pub struct CustomerSummary {
     pub top_ten: bool,
 }
 
+/// New customers a staff member can add per day (anti offer-farming).
+pub const STAFF_DAILY_NEW_CUSTOMERS: i64 = 40;
+
 /// With fewer paying customers than this, nobody is badged "Top 10".
 pub const TOP_TEN_MIN_CUSTOMERS: i64 = 50;
 

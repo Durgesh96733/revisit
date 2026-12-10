@@ -14,8 +14,11 @@ import { Messages } from "./screens/Messages";
 import { Customers } from "./screens/Customers";
 import { Retention } from "./screens/Retention";
 import { CheckIn } from "./screens/CheckIn";
+import { MyDay, Reports } from "./screens/Reports";
+import { Appointments } from "./screens/Appointments";
+import { Stock } from "./screens/Stock";
 
-type Page = "billing" | "checkin" | "bills" | "messages" | "customers" | "retention" | "day" | "catalog" | "settings";
+type Page = "billing" | "checkin" | "bills" | "messages" | "customers" | "retention" | "day" | "catalog" | "settings" | "reports" | "appointments" | "stock";
 const HEARTBEAT_MS = 30_000;
 const POLL_MS = 10_000;
 
@@ -128,6 +131,9 @@ export function App() {
   const isOwner = s.role === "owner";
   const canEditCatalog = isOwner || s.role === "manager";
   const hasCheckin = profile.modules.includes("checkIn");
+  const hasAppointments = profile.modules.includes("appointments");
+  const hasStock = profile.modules.includes("stock");
+  const hasMemberships = profile.modules.includes("memberships");
   const openCatalog = (i: CatalogIntent) => {
     setIntent(i);
     setPage("catalog");
@@ -140,6 +146,9 @@ export function App() {
     { id: "billing", label: t("nav.billing"), hint: "F9", run: () => setPage("billing") },
     ...(hasCheckin ? [{ id: "checkin", label: t("nav.checkin"), run: () => setPage("checkin") }] : []),
     { id: "bills", label: t("nav.bills"), run: () => setPage("bills") },
+    ...(hasAppointments ? [{ id: "appointments", label: t("nav.appointments"), run: () => setPage("appointments") }] : []),
+    ...(hasStock ? [{ id: "stock", label: t("nav.stock"), run: () => setPage("stock") }] : []),
+    ...(canEditCatalog ? [{ id: "reports", label: t("nav.reports"), run: () => setPage("reports") }] : []),
     { id: "messages", label: t("nav.messages"), run: () => setPage("messages") },
     { id: "customers", label: t("nav.customers", { customers: profile.terminology.customers }), run: () => { setOpenCustomer(null); setPage("customers"); } },
     ...(canEditCatalog ? [{ id: "retention", label: t("nav.retention"), run: () => setPage("retention") }] : []),
@@ -154,6 +163,9 @@ export function App() {
         <button className="btn-ghost justify-start" onClick={() => setPage("billing")}>{t("nav.billing")}</button>
         {hasCheckin && <button className="btn-ghost justify-start" onClick={() => setPage("checkin")}>{t("nav.checkin")}</button>}
         <button className="btn-ghost justify-start" onClick={() => setPage("bills")}>{t("nav.bills")}</button>
+        {hasAppointments && <button className="btn-ghost justify-start" onClick={() => setPage("appointments")}>{t("nav.appointments")}</button>}
+        {hasStock && <button className="btn-ghost justify-start" onClick={() => setPage("stock")}>{t("nav.stock")}</button>}
+        {canEditCatalog && <button className="btn-ghost justify-start" onClick={() => setPage("reports")}>{t("nav.reports")}</button>}
         <button className="btn-ghost justify-start" onClick={() => setPage("messages")}>{t("nav.messages")}</button>
         <button className="btn-ghost justify-start" onClick={() => { setOpenCustomer(null); setPage("customers"); }}>{t("nav.customers", { customers: profile.terminology.customers })}</button>
         {canEditCatalog && <button className="btn-ghost justify-start" onClick={() => setPage("retention")}>{t("nav.retention")}</button>}
@@ -170,11 +182,15 @@ export function App() {
         <p className="text-sm text-slate-500">{t("home.signedInAs", { name: s.name, role: t(`role.${s.role}`) })}</p>
         {page === "billing" && <Billing profile={profile} role={s.role} userId={s.user_id} userName={s.name} />}
         {page === "checkin" && hasCheckin && <CheckIn />}
+        {page === "bills" && s.role === "staff" && <MyDay />}
         {page === "bills" && <Bills role={s.role} />}
         {page === "messages" && <Messages canSendAll />}
         {page === "customers" && <Customers key={openCustomer ?? "list"} role={s.role} initial={openCustomer} title={profile.terminology.customers} />}
         {page === "retention" && canEditCatalog && <Retention onOpenCustomer={(id) => { setOpenCustomer(id); setPage("customers"); }} />}
         {page === "day" && canEditCatalog && <DayEnd />}
+        {page === "reports" && canEditCatalog && <Reports role={s.role} hasMemberships={hasMemberships} />}
+        {page === "appointments" && hasAppointments && <Appointments />}
+        {page === "stock" && hasStock && <Stock role={s.role} />}
         {page === "catalog" && <Catalog profile={profile} role={s.role} intent={intent} />}
         {page === "settings" && isOwner && <Settings idleSecs={status.idle_timeout_secs} onChanged={refresh} />}
       </main>

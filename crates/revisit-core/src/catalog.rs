@@ -64,6 +64,12 @@ pub struct ItemInput {
     pub variants: Vec<String>,
     #[serde(default)]
     pub stock: Option<i64>,
+    /// Packages: the service a session can be used for (salon "5 haircuts").
+    #[serde(default)]
+    pub covers_item_id: Option<i64>,
+    /// Boutique: warn when stock falls to this level.
+    #[serde(default)]
+    pub low_stock_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -271,6 +277,20 @@ pub fn validate_item(input: &ItemInput, allow_free: bool) -> Result<ItemInput, V
         &mut errs,
     );
 
+    range(
+        input.low_stock_at,
+        0,
+        100_000,
+        "lowStockAt",
+        "Low-stock level must be 0 or more.",
+        &mut errs,
+    );
+    if input.item_type != ItemType::Membership {
+        out.covers_item_id = None;
+    }
+    if input.covers_item_id.is_some() && input.sessions.is_none() {
+        errs.push(fe("sessions", "A package needs a number of sessions."));
+    }
     match input.item_type {
         ItemType::Membership => {
             if input.validity_days.is_none() {
@@ -524,6 +544,8 @@ pub fn parse_import(
                 sessions,
                 variants,
                 stock,
+                covers_item_id: None,
+                low_stock_at: None,
             };
             match validate_item(&input, allow_free) {
                 Ok(item) => {
@@ -565,12 +587,34 @@ pub fn active_names(conn: &Connection) -> AppResult<Vec<String>> {
 }
 
 /// Insert an already-validated item (and its variants).
+/// A package must cover an active service in the catalog.
+fn check_covers(conn: &Connection, it: &ItemInput) -> AppResult<()> {
+    if let Some(c) = it.covers_item_id {
+        let ok = conn
+            .query_row(
+                "SELECT 1 FROM items WHERE id = ?1 AND active = 1 AND type = 'service'",
+                [c],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !ok {
+            return Err(AppError::validation(
+                "Choose an active service for the package.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn insert(conn: &Connection, it: &ItemInput) -> AppResult<i64> {
+    check_covers(conn, it)?;
     let now = now_unix();
     let r = conn.execute(
         "INSERT INTO items (type, name, name_key, category, price_paise, is_free, gst_rate_bp, hsn_sac,
-                            duration_min, validity_days, sessions, stock, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+                            duration_min, validity_days, sessions, stock, created_at, updated_at,
+                            covers_item_id, low_stock_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15)",
         params![
             it.item_type.as_str(),
             it.name,
@@ -584,7 +628,9 @@ pub fn insert(conn: &Connection, it: &ItemInput) -> AppResult<i64> {
             it.validity_days,
             it.sessions,
             if it.variants.is_empty() { it.stock } else { None },
-            now
+            now,
+            it.covers_item_id,
+            it.low_stock_at
         ],
     );
     match r {
@@ -632,6 +678,8 @@ fn row_to_item(conn: &Connection, r: &rusqlite::Row<'_>) -> rusqlite::Result<Ite
             sessions: r.get(10)?,
             variants,
             stock: r.get(11)?,
+            covers_item_id: r.get(13)?,
+            low_stock_at: r.get(14)?,
         },
         active: r.get::<_, i64>(12)? == 1,
     })
@@ -639,7 +687,7 @@ fn row_to_item(conn: &Connection, r: &rusqlite::Row<'_>) -> rusqlite::Result<Ite
 
 const ITEM_COLS: &str =
     "id, type, name, category, price_paise, is_free, gst_rate_bp, hsn_sac, duration_min,
-                         validity_days, sessions, stock, active";
+                         validity_days, sessions, stock, active, covers_item_id, low_stock_at";
 
 pub fn list(conn: &Connection, include_inactive: bool) -> AppResult<Vec<Item>> {
     let sql = format!(
@@ -664,11 +712,18 @@ pub fn get(conn: &Connection, id: i64) -> AppResult<Option<Item>> {
 
 /// Update an item. Existing variants not in the new list are deactivated
 /// (never deleted), so later bills that referenced them stay valid.
+/// Stock is not changed here (it moves with sales and "Adjust stock"), so
+/// editing a price can never overwrite sales made in the meantime.
 pub fn update(conn: &Connection, id: i64, it: &ItemInput) -> AppResult<()> {
+    check_covers(conn, it)?;
+    if it.covers_item_id == Some(id) {
+        return Err(AppError::validation("A package can't cover itself."));
+    }
     let r = conn.execute(
         "UPDATE items SET type = ?1, name = ?2, name_key = ?3, category = ?4, price_paise = ?5, is_free = ?6,
                 gst_rate_bp = ?7, hsn_sac = ?8, duration_min = ?9, validity_days = ?10, sessions = ?11,
-                stock = ?12, updated_at = ?13
+                stock = CASE WHEN ?12 THEN NULL ELSE COALESCE(stock, ?15) END, updated_at = ?13,
+                covers_item_id = ?16, low_stock_at = ?17
          WHERE id = ?14",
         params![
             it.item_type.as_str(),
@@ -682,9 +737,12 @@ pub fn update(conn: &Connection, id: i64, it: &ItemInput) -> AppResult<()> {
             it.duration_min,
             it.validity_days,
             it.sessions,
-            if it.variants.is_empty() { it.stock } else { None },
+            !it.variants.is_empty(),
             now_unix(),
-            id
+            id,
+            it.stock,
+            it.covers_item_id,
+            it.low_stock_at
         ],
     );
     match r {
@@ -706,9 +764,9 @@ pub fn update(conn: &Connection, id: i64, it: &ItemInput) -> AppResult<()> {
     )?;
     for v in &it.variants {
         conn.execute(
-            "INSERT INTO item_variants (item_id, label, stock, active) VALUES (?1, ?2, NULL, 1)
+            "INSERT INTO item_variants (item_id, label, stock, active) VALUES (?1, ?2, ?3, 1)
              ON CONFLICT(item_id, label) DO UPDATE SET active = 1",
-            params![id, v],
+            params![id, v, it.stock],
         )?;
     }
     Ok(())
@@ -732,6 +790,8 @@ mod tests {
             sessions: None,
             variants: vec![],
             stock: None,
+            covers_item_id: None,
+            low_stock_at: None,
         }
     }
 

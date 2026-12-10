@@ -60,6 +60,9 @@ pub struct BillingSettings {
     /// Allow a bill without customer details ("Walk-in").
     #[serde(default = "yes")]
     pub allow_walkin: bool,
+    /// Allow a loyalty reward and an offer on the same bill.
+    #[serde(default)]
+    pub allow_offer_stacking: bool,
     /// Largest total discount (basis points of the bill) without an
     /// owner/manager PIN. Owner: no limit.
     #[serde(default = "default_staff_cap")]
@@ -88,6 +91,7 @@ impl Default for BillingSettings {
             paper_width_mm: 80,
             prices_include_tax: true,
             allow_walkin: true,
+            allow_offer_stacking: false,
             staff_discount_cap_bp: default_staff_cap(),
             manager_discount_cap_bp: default_manager_cap(),
         }

@@ -10,6 +10,7 @@ import {
   type CustomerProfile,
   type CustomerRow,
   type CustomerStatus,
+  type Membership,
   type Role,
 } from "../api";
 import { t } from "../i18n";
@@ -209,6 +210,7 @@ function Profile({ id, role, onChanged, onClose }: { id: number; role: Role; onC
         </div>
       )}
       {error && <p className="err" role="alert">{error}</p>}
+      <Memberships customerId={id} canPause={role !== "staff"} />
 
       <details open>
         <summary className="cursor-pointer font-semibold">{t("cust.timeline")}</summary>
@@ -273,5 +275,41 @@ function Profile({ id, role, onChanged, onClose }: { id: number; role: Role; onC
       )}
       {dialog}
     </section>
+  );
+}
+
+/** Memberships and packages on the profile; managers can pause and resume. */
+function Memberships({ customerId, canPause }: { customerId: number; canPause: boolean }) {
+  const [list, setList] = useState<Membership[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api.membershipsFor(customerId).then(setList, () => setList([]));
+  }, [customerId]);
+  useEffect(load, [load]);
+  if (list.length === 0) return null;
+  const d = (iso: string) => iso.split("-").reverse().join("/");
+  return (
+    <div className="space-y-1 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100">
+      <div className="font-semibold">{t("cust.memberships")}</div>
+      {error && <p className="err" role="alert">{error}</p>}
+      {list.map((m) => (
+        <div key={m.id} className={`flex flex-wrap items-center gap-2 ${m.status === "cancelled" ? "opacity-50" : ""}`}>
+          <span className="flex-1">
+            {m.name} · {d(m.startOn)} – {d(m.endOn)}
+            {m.sessionsLeft !== null && ` · ${t("bill.sessionsLeft", { n: m.sessionsLeft })}`}
+            {m.status === "frozen" && ` · ${t("bill.memberPaused")}`}
+            {m.status === "cancelled" && ` · ${t("cust.memberCancelled")}`}
+          </span>
+          {canPause && m.status !== "cancelled" && m.coversItemId === null && (
+            <button
+              className="underline"
+              onClick={() => api.membershipFreeze(m.id, m.status === "active").then(() => { setError(null); load(); }, (e) => setError(errorMessage(e)))}
+            >
+              {m.status === "active" ? t("cust.pause") : t("cust.resume")}
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }

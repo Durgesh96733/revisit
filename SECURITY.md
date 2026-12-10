@@ -39,7 +39,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 12 | Brute force on PIN | ✅ 5 free attempts, then 30 s lockout doubling to 1 h; held in DB and a monotonic in-memory clock; every failure and lockout audited; owner shown lockout count at next sign-in [`lockout_after_five_failures_and_owner_is_told`, `lockout_schedule`] |
 | 13 | Forgotten owner PIN | ✅ Reset only with the 120-bit Recovery Key (Argon2id verifier); rate-limited; audited. No master password or backdoor exists anywhere in the code [`owner_pin_reset_only_with_recovery_key`, `recovery_attempts_are_rate_limited`] |
 | 14 | Role checks only in UI | ✅ Every privileged method calls `Core::require(Permission)`; denials audited [`staff_session_is_denied_privileged_commands`, `manager_cannot_manage_users_or_security`, `signed_out_calls_are_rejected`] |
-| 15 | Unattended counter | 🟡 Backend idle auto-lock (default 5 min, owner-configurable 1–60) ✅ [`idle_session_expires`]; sensitive actions re-ask PIN (5-minute window) ✅ [`owner_needs_fresh_pin_for_sensitive_actions…`]. **Remaining:** lock on Windows lock/sleep (WTS session notifications) — Phase 5. |
+| 15 | Unattended counter | 🟡 Backend idle auto-lock (default 5 min, owner-configurable 1–60) ✅ [`idle_session_expires`]; sensitive actions re-ask PIN (5-minute window) ✅ [`owner_needs_fresh_pin_for_sensitive_actions…`]. **Remaining:** lock on Windows lock/sleep (WTS session notifications) — Phase 6. |
 | 16 | Session confusion on user switch | ✅ Sign-in clears the previous session and elevation in the backend; UI remounts all screens on every sign-in/out [`switching_user_drops_previous_session_and_elevation`] |
 
 ### 9.3 Data at rest
@@ -48,7 +48,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 17 | DB file copied | ✅ SQLCipher 4 (AES-256, HMAC per page) with a random 256-bit key; key protected with Windows DPAPI (current user + app entropy), never written in plaintext; startup refuses to run if SQLCipher isn't linked [`db_file_is_unreadable_without_key`, Windows CI: `dpapi_roundtrip_and_tamper_detection`] |
 | 18 | Backups leaking data | 🟡 Backup key is derived from the Recovery Key (Argon2id) at setup and stored inside the encrypted DB [`backup_key_is_derived_from_recovery_key`]. Backup file format with AEAD — Phase 6. |
 | 19 | Restoring malicious/wrong backup | ⏳ Phase 6 |
-| 20 | Temp files and exports | ⏳ Phase 5 (no exports exist yet) |
+| 20 | Temp files and exports | ✅ Exports are built in memory and written only where the user chooses in the Save dialog; no temp files. Role and PIN are checked before the dialog opens. Every export is in the activity log [`reports_and_safe_exports`]. |
 | 21 | Logs leaking personal data | 🟡 No file logging exists; UI errors never include internals [`internal_errors_are_not_shown_to_ui`]; audit details reject personal-data keys [`audit_rejects_personal_data_keys`]. Rotated log files — Phase 7. |
 | 22 | Uninstall | ⏳ Phase 6 (`KeyStore::delete` ready) |
 
@@ -61,7 +61,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 26 | Opening external links | ✅ (for now) Webview navigation guard allows only the bundled app origin [`navigation_guard_blocks_external_sites`]; no opener plugin; `window.open` banned in UI code. Validated `wa.me`/`tel:` opener command — Phase 4. |
 | 27 | Path traversal | ✅ The UI never sends a file path. CSV import, logo and the CSV template use native Windows dialogs opened **in Rust**; Rust reads the chosen file with a hard size cap and passes only bytes to the core. No fs/dialog permissions are granted to the webview [`check-security-config`]. |
 | 28 | Malicious import files | ✅ CSV/pasted rows: 1 MB / 2,000-row / 200-char-cell limits, strict known columns, typed parsing (integer paise, basis points), formula-looking cells rejected, every row validated with per-row reasons; bad rows are never imported, and imports are re-validated on save [`csv_bad_rows_are_reported_not_imported`, `bad_import_rows_are_reported_not_imported`, `import_limits_and_headers`]. Logo: type sniffed from content (PNG/JPEG only), 2 MB cap, decoder dimension/memory limits, resized and re-encoded to a fresh PNG (strips metadata and appended payloads) [`logo_is_sniffed_capped_and_reencoded`]. |
-| 29 | CSV/Excel formula injection | 🟡 Text starting with `=`, `+`, `-`, `@`, tab or CR is refused in item names, categories and imports, so it never enters the DB. Export escaping — Phase 5. |
+| 29 | CSV/Excel formula injection | 🟡 Text starting with `=`, `+`, `-`, `@`, tab or CR is refused in item names, categories and imports, so it never enters the DB. Exports also escape every text cell that could start a formula (`= + - @ tab CR | %` get a leading `'`); Excel files write text as text, never formulas [`formulas_are_neutralized_in_csv`, `reports_and_safe_exports`]. ✅ |
 | 30 | PDF/print injection | ✅ Receipts are rendered by React from typed data (all text escaped; no HTML strings); no PDF library is bundled — "Save as PDF" uses Windows' built-in printer. Customer phone is masked to the last 4 digits on printouts [`billing.test.tsx`] |
 | 31 | DLL hijacking / installer | 🟡 Per-user NSIS install, no admin; downgrades disabled [`check-security-config`]. Code signing — Phase 6. |
 | 32 | Single instance | ✅ Tauri single-instance plugin focuses the first window; plus an exclusive OS file lock in the data directory so the DB can never be opened twice [`second_instance_is_refused`] |
@@ -82,7 +82,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.6a Visit-count / loyalty
 | # | Item | Status |
 |---|---|---|
-| 58–61 | Visit inflation, double milestones, friend abuse, visibility | ✅/🟡 One visit per customer per day, recomputed when a bill is cancelled; optional minimum bill for a visit. A milestone reward can be used once (partial unique index; cancelling the bill gives it back). Rewards are suggested by the app, never typed in, and listed per staff member at day end. Owner chooses whether staff see a customer's total spend [`loyalty_reward_is_offered_on_the_milestone_and_used_once`, `a_second_redemption_is_impossible_even_directly`]. Friend-abuse heuristics (many rewards on numbers added by one staff member) — Phase 5 reports. |
+| 58–61 | Visit inflation, double milestones, friend abuse, visibility | ✅/🟡 One visit per customer per day, recomputed when a bill is cancelled; optional minimum bill for a visit. A milestone reward can be used once (partial unique index; cancelling the bill gives it back). Rewards are suggested by the app, never typed in, and listed per staff member at day end. Owner chooses whether staff see a customer's total spend [`loyalty_reward_is_offered_on_the_milestone_and_used_once`, `a_second_redemption_is_impossible_even_directly`]. The Discounts report lists every discount, reward and offer with who billed and who approved; New customers report shows who added them; staff can add at most 40 customers a day [`staff_limits_birthday_changes_and_new_customer_rate`]. |
 
 ### 9.7 Privacy & legal (India)
 | # | Item | Status |
@@ -101,7 +101,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 49 | Compromised dependency or CI | 🟡 Lockfiles committed and `--locked`/`npm ci` used; `cargo audit` + `npm audit --audit-level=high` in CI; CodeQL (JS/TS, Rust, Actions); every Action pinned to a full commit SHA; `permissions: contents: read` by default; `persist-credentials: false`; release publishing only in the `release` environment on `v*` tags; SBOM + SHA-256 checksums per release; Dependabot. **Remaining:** code signing and updater signing secrets — Phase 6. |
 | 50 | Secrets committed | ✅ gitleaks in CI (full history) and as an optional pre-commit hook; `.gitignore` covers `.env`, keys, DBs, backups; `.env.example` has placeholders only |
 
-## Additional loopholes found in review (Phases 1–4)
+## Additional loopholes found in review (Phases 1–5)
 
 | ID | Loophole | Fix |
 |---|---|---|
@@ -150,6 +150,19 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | A43 | A failed "not on WhatsApp" number being retried every day | Any win-back that failed or was skipped counts towards the 30-day limit |
 | A44 | Upgrading the database: the customers table rebuild breaking links from bills | Runs with SQLite's documented foreign-keys-off procedure and `PRAGMA foreign_key_check` before commit [`upgrading_from_phase_3_keeps_customers_and_their_links`] |
 | A45 | Staff seeing customers' total spend in the new Customers screen | Same owner setting as the counter banner; hidden for staff by default if the owner chooses |
+| A46 | Editing an item to reset its stock and hide missing goods | Catalog edits no longer touch stock; corrections need manager+, a reason, and are logged as stock movements that can't be changed [`boutique_stock_tokens_and_alterations`] |
+| A47 | Selling more than is in stock, or two counters racing for the last piece | Checked and decremented inside the bill's transaction; refused with a plain message |
+| A48 | Using a package session for someone else, twice, after expiry, or on another service | Session must belong to the bill's customer, cover that service, be active and in date; decremented in the same transaction; restored if the bill is cancelled [`salon_package_sessions_and_appointments`] |
+| A49 | Gym check-in with an ended or paused membership; checking in many times to burn sessions | Refused with a plain message; one check-in per day per membership (unique index) [`gym_membership_checkins_freeze_renewal_and_cancel`] |
+| A50 | Cancelling a membership bill but keeping the membership | Cancelling the bill cancels memberships bought on it and gives back sessions used on it |
+| A51 | Health details leaking through clinic reminders | Follow-up text is fixed and contains only the business name [`clinic_follow_up_reminder_has_no_health_details`] |
+| A52 | A reminder smuggling an offer to someone who didn't agree to marketing | Database CHECK: only marketing messages can carry an offer; reminders still skip opted-out and erased customers |
+| A53 | Same reminder queued again every time the app opens | Unique index on (kind, item, due date) |
+| A54 | Staff changing birthdays to farm birthday offers | Staff can only fill an empty birthday; changes by owner/manager are logged [`staff_limits_birthday_changes_and_new_customer_rate`] |
+| A55 | Bulk export of customer phone numbers | Owner only, fresh PIN, logged (viewing too) [`reports_and_safe_exports`] |
+| A56 | Very large report ranges freezing the counter | Ranges over 366 days refused |
+| A57 | Appointment double-booking a staff member, or bookings in the past | Overlap check per staff member; past times and dates beyond 180 days refused; cancelling cancels its reminder |
+| A58 | Offer and loyalty reward together on one bill (spec 9.1 #5) | Refused unless the owner allows stacking [`offers_and_loyalty_dont_stack_unless_allowed`] |
 
 ## Known limitations
 
@@ -162,7 +175,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 - **Bill hash chain is unkeyed** (same limit as the audit log): someone with the DB key could rewrite bills and recompute every hash. The external copy of the chain head (Phase 4/6) covers both.
 - **Opt-out by replying STOP** is not read automatically (no webhooks in v1). Staff record the opt-out in one click; the app says so in the WhatsApp settings.
 - **Unsigned installers** until Phase 6 (see README checksum instructions).
-- **Lock on Windows lock/sleep** not yet wired (Phase 5); idle auto-lock works.
+- **Lock on Windows lock/sleep** not yet wired (Phase 6); idle auto-lock works.
 - `cargo audit` (2026-12-09): 0 vulnerabilities. 11 warnings, all transitive through Tauri: unmaintained crates (chrono, proc-macro-error, unic-*, zbus/zvariant) and one unsound API in `glib`, which is only used by the Linux webview backend and is not in Windows builds. Re-checked by Dependabot and CI.
 - DPAPI and SQLCipher on Windows are compiled and tested in CI on
   `windows-latest`; development of this phase happened on Linux.

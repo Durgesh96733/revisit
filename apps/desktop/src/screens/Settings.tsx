@@ -184,6 +184,7 @@ function BillingSection({ value, onSave }: { value: BillingSettings; onSave: (b:
       <label className="block">{t("settings.upiId")}<input className="input" value={b.upiId ?? ""} maxLength={60} onChange={(e) => setB({ ...b, upiId: e.target.value || null })} placeholder="yourshop@okaxis" /></label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={b.pricesIncludeTax ?? true} onChange={(e) => setB({ ...b, pricesIncludeTax: e.target.checked })} />{t("settings.inclTax")}</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={b.roundToRupee} onChange={(e) => setB({ ...b, roundToRupee: e.target.checked })} />{t("settings.round")}</label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={b.allowOfferStacking ?? false} onChange={(e) => setB({ ...b, allowOfferStacking: e.target.checked })} />{t("settings.allowStacking")}</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={b.allowWalkin ?? true} onChange={(e) => setB({ ...b, allowWalkin: e.target.checked })} />{t("settings.walkin")}</label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">{t("settings.staffCap")}<input className="input" inputMode="decimal" value={staffCap} onChange={(e) => setStaffCap(e.target.value)} /></label>
@@ -339,7 +340,8 @@ function WhatsAppSection({ value, cloud, onSave, onConnect, onDisconnect }: {
   const [c, setC] = useState<CloudSetup>({
     phoneNumberId: cloud?.phoneNumberId ?? "", wabaId: cloud?.wabaId ?? "", language: cloud?.language ?? "en",
     templateWinback: cloud?.templateWinback ?? "", templateBirthday: cloud?.templateBirthday ?? "",
-    templateAnniversary: cloud?.templateAnniversary ?? "", templateReport: cloud?.templateReport ?? "", token: "",
+    templateAnniversary: cloud?.templateAnniversary ?? "", templateReport: cloud?.templateReport ?? "",
+    templateReminder: cloud?.templateReminder ?? "", token: "",
   });
   const [showCloud, setShowCloud] = useState(false);
   const f = (k: keyof CloudSetup, label: string, type = "text") => (
@@ -385,6 +387,7 @@ function WhatsAppSection({ value, cloud, onSave, onConnect, onDisconnect }: {
               {f("templateBirthday", t("settings.cloudTplBirthday"))}
               {f("templateAnniversary", t("settings.cloudTplAnniversary"))}
               {f("templateReport", t("settings.cloudTplReport"))}
+              {f("templateReminder", t("settings.cloudTplReminder"))}
               {f("language", t("settings.cloudLang"))}
               {f("token", cloud ? t("settings.cloudTokenKeep", { hint: cloud.tokenHint }) : t("settings.cloudToken"), "password")}
               <p className="text-xs text-slate-500 sm:col-span-2">{t("settings.cloudCost")}</p>

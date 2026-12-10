@@ -44,6 +44,8 @@ pub(crate) fn sample_item(name: &str, price_paise: i64) -> crate::catalog::ItemI
         sessions: None,
         variants: vec![],
         stock: None,
+        covers_item_id: None,
+        low_stock_at: None,
     }
 }
 
@@ -952,4 +954,5 @@ fn bad_import_rows_are_reported_not_imported() {
     ));
 }
 mod billing;
+mod modules;
 mod retention;

@@ -81,6 +81,19 @@
     "allow-customer-update",
     "allow-customer-set-consent",
     "allow-customer-erase",
-    "allow-customer-checkin"
+    "allow-customer-checkin",
+    "allow-memberships-for",
+    "allow-memberships-expiring",
+    "allow-membership-freeze",
+    "allow-appointments-for-day",
+    "allow-appointment-book",
+    "allow-appointment-set-status",
+    "allow-stock-list",
+    "allow-stock-adjust",
+    "allow-last-order",
+    "allow-dashboard",
+    "allow-report",
+    "allow-report-export",
+    "allow-my-day"
   ]
 }

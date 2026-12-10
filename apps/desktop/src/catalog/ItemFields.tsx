@@ -14,6 +14,8 @@ export interface ItemFieldsProps {
   canMarkFree: boolean;
   /** Compact: only name / price / category / GST (wizard rows). */
   compact?: boolean;
+  /** Services a package can cover (salon). */
+  services?: { id: number; name: string }[];
 }
 
 export function rateOptions(gst: GstMeta, current: number) {
@@ -27,10 +29,11 @@ export function Err({ msg }: { msg?: string | undefined }) {
 }
 
 /** Editable fields for one item. Shows only what fits this business. */
-export function ItemFields({ draft: d, onChange, errors, profile, gst, gstRegistered, canMarkFree, compact }: ItemFieldsProps) {
+export function ItemFields({ draft: d, onChange, errors, profile, gst, gstRegistered, canMarkFree, compact, services }: ItemFieldsProps) {
   const set = <K extends keyof ItemDraft>(k: K, v: ItemDraft[K]) => onChange({ ...d, [k]: v });
   const has = (m: string) => profile.modules.includes(m);
-  const types: ItemType[] = ["product", "service", ...(has("memberships") ? (["membership"] as const) : [])];
+  const packages = has("servicePackages");
+  const types: ItemType[] = ["product", "service", ...(has("memberships") || packages ? (["membership"] as const) : [])];
   const legacy = gst.config.legacy_rates_bp.includes(d.gstRateBp);
 
   const main = (
@@ -79,7 +82,7 @@ export function ItemFields({ draft: d, onChange, errors, profile, gst, gstRegist
         <span className="text-sm">{t("item.type")}</span>
         <select className="input mt-1" value={d.type} onChange={(e) => set("type", e.target.value as ItemType)}>
           {types.map((ty) => (
-            <option key={ty} value={ty}>{t(`item.type.${ty}`)}</option>
+            <option key={ty} value={ty}>{ty === "membership" && packages ? t("item.type.package") : t(`item.type.${ty}`)}</option>
           ))}
         </select>
       </label>
@@ -110,6 +113,15 @@ export function ItemFields({ draft: d, onChange, errors, profile, gst, gstRegist
             <input className="input mt-1" inputMode="numeric" value={d.sessions} maxLength={4} onChange={(e) => set("sessions", e.target.value)} />
             <Err msg={errors.sessions} />
           </label>
+          {packages && services && (
+            <label className="block">
+              <span className="text-sm">{t("item.covers")}</span>
+              <select className="input mt-1" value={d.coversItemId ?? ""} onChange={(e) => set("coversItemId", e.target.value ? Number(e.target.value) : null)}>
+                <option value="">{t("item.coversNone")}</option>
+                {services.map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}
+              </select>
+            </label>
+          )}
         </>
       )}
       {d.type === "product" && has("variants") && (
@@ -124,6 +136,13 @@ export function ItemFields({ draft: d, onChange, errors, profile, gst, gstRegist
           <span className="text-sm">{t("item.stock")}</span>
           <input className="input mt-1" inputMode="numeric" value={d.stock} maxLength={7} onChange={(e) => set("stock", e.target.value)} />
           <Err msg={errors.stock} />
+        </label>
+      )}
+      {d.type === "product" && has("stock") && (
+        <label className="block">
+          <span className="text-sm">{t("item.lowStockAt")}</span>
+          <input className="input mt-1" inputMode="numeric" value={d.lowStockAt} maxLength={6} onChange={(e) => set("lowStockAt", e.target.value)} />
+          <Err msg={errors.lowStockAt} />
         </label>
       )}
       {canMarkFree && (

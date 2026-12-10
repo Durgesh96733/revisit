@@ -46,7 +46,7 @@ describe("item drafts", () => {
 
   it("round-trips an item", () => {
     const item = { type: "service" as const, name: "Cut", category: "Hair", pricePaise: 25000, isFree: false, gstRateBp: 1800,
-      hsnSac: null, durationMin: 30, validityDays: null, sessions: null, variants: [], stock: null };
+      hsnSac: null, durationMin: 30, validityDays: null, sessions: null, variants: [], stock: null, coversItemId: null, lowStockAt: null };
     expect(draftToInput(draftFromInput(item)).input).toEqual(item);
   });
 });
