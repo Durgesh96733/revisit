@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-customer-update"
+description = "Enables the customer_update command without any pre-configured scope."
+commands.allow = ["customer_update"]
+
+[[permission]]
+identifier = "deny-customer-update"
+description = "Denies the customer_update command without any pre-configured scope."
+commands.deny = ["customer_update"]

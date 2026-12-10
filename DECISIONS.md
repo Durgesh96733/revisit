@@ -237,3 +237,72 @@ everyone is "top 10" in the first week.
 
 **D51. Customer phone masked on printouts** (last 4 digits) so a receipt left
 on the counter doesn't leak the number.
+
+## Phase 4 — Retention engine and messaging
+
+**D52. Metrics are computed when needed, not stored.** Visit counts, usual
+gap and status are worked out from the visit list each time the queue,
+customer list or report opens (and on every plan). A small shop has at most a
+few thousand customers, so this is instant and can never go stale.
+
+**D53. "Regular" is measured at the customer's last visit** (≥ 3 visits in
+the N days before it), so a regular who stops coming still shows on the
+"about to lose" list instead of quietly dropping off it.
+
+**D54. Status rules.** At risk: past last visit + max(usual gap, shortest
+gap). Overdue (win-back time): days away ≥ max(overdue days, 1.5 × usual
+gap). Lapsed: 30 days after the second win-back, or, for customers who
+can't be messaged, after the same amount of time (overdue + 30 + 30 days).
+A customer with one visit is "new" until overdue.
+
+**D55. One plan, run often.** The queue is (re)planned whenever the
+Messages, Customers or report screen opens. It is idempotent, so running it
+ten times a day changes nothing. If the app wasn't opened on a birthday,
+yesterday's greeting is still sent; older unsent messages expire after 2
+days (and their offers with them) rather than arriving late.
+
+**D56. Win-back limits count everything but cancelled messages.** A
+message that failed ("not on WhatsApp") or that staff chose not to send
+still blocks another win-back for 30 days.
+
+**D57. Offers carry a short code** (e.g. `W7KQ2MD`) in the message. At the
+counter the cashier doesn't need it: the customer's open offers are listed
+when their number is entered. The code is for checking.
+
+**D58. Offers stack with loyalty rewards** (both are earned), capped at the
+bill amount, and neither needs a manager PIN.
+
+**D59. Assisted send is two steps:** "Send on WhatsApp" opens WhatsApp with
+the text ready, then "Did you send it?". The app never assumes a message
+went out. Staff can also choose "Don't send".
+
+**D60. Automatic sending is pressed, not background.** In automatic mode a
+"Send all now" button sends what's due. Nothing runs when nobody is using
+the app, and there is no surprise network traffic. A background schedule
+can come later if owners ask.
+
+**D61. No webhooks in v1.** Reading "STOP" replies automatically needs a
+public server, which a counter PC isn't. Staff record opt-outs in one click
+(spec 9.6 item 42).
+
+**D62. Erasure blanks sent message text too.** Sent messages are otherwise
+immutable history, with one exception: erasing the customer replaces the
+text and number with "(erased)".
+
+**D63. Merge customers is deferred** to Phase 5. Phone numbers are unique, so
+duplicates only come from a typo in the number (that is, two different
+numbers). Merging means moving bills between customers, which needs care
+with the immutable bill chain.
+
+**D64. Customers screen is open to all roles,** because staff need to record
+opt-outs and add birthdays. Editing details and giving consent use "add
+customer" rights; erasing is owner-only with the PIN. Total spend follows the
+owner's "show spend to staff" setting.
+
+**D65. Clinic:** no win-back messages or offers (the backend refuses
+offers for clinics). Follow-up reminders based on the follow-up date come
+with the clinic module in Phase 5.
+
+**D66. Gym check-in** is a separate screen (just the phone number) that
+records a visit without a bill. Membership expiry on the weekly report
+arrives with the gym module in Phase 5.

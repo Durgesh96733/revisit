@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-customer-profile"
+description = "Enables the customer_profile command without any pre-configured scope."
+commands.allow = ["customer_profile"]
+
+[[permission]]
+identifier = "deny-customer-profile"
+description = "Denies the customer_profile command without any pre-configured scope."
+commands.deny = ["customer_profile"]

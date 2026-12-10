@@ -38,7 +38,7 @@ export function Bills({ role }: { role: Role }) {
         </div>
         {message && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800">{message}</p>}
         {error && <p className="err">{error}</p>}
-        <table className="w-full text-left">
+        <table className="w-full text-left [&_td]:px-2 [&_th]:px-2">
           <thead className="text-sm text-slate-500">
             <tr><th>{t("bills.number")}</th><th>{t("bills.time")}</th><th>{t("bills.customer")}</th><th className="text-right">{t("bills.amount")}</th></tr>
           </thead>

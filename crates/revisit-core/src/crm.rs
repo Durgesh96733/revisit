@@ -1,0 +1,598 @@
+//! Customer management: list with retention status, profile, edits,
+//! consent and opt-out, erasure, and gym check-in.
+
+use crate::app::Core;
+use crate::audit;
+use crate::billing::loyalty_settings;
+use crate::customers::{self, CONSENT_VERSION, CustomerInput, CustomerSummary};
+use crate::dates::{self, Ymd};
+use crate::db::now_unix;
+use crate::error::{AppError, AppResult};
+use crate::retention::{self, Metrics, Status};
+use crate::roles::{Permission, Role};
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CustomerFilter {
+    All,
+    Regular,
+    AtRisk,
+    Overdue,
+    Lapsed,
+    Birthdays,
+    NoConsent,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomerRow {
+    pub id: i64,
+    pub name: String,
+    pub phone: String,
+    pub status: Status,
+    pub regular: bool,
+    pub visits: i64,
+    pub last_visit: Option<String>,
+    pub total_spend_paise: Option<i64>,
+    pub consent: bool,
+    pub opted_out: bool,
+    pub birthday_this_week: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEntry {
+    pub date: String,
+    pub source: String,
+    pub bill_number: Option<String>,
+    pub total_paise: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferOut {
+    pub code: String,
+    pub kind: String,
+    pub label: String,
+    pub valid_from: String,
+    pub valid_to: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageOut {
+    pub kind: String,
+    pub status: String,
+    pub due_on: String,
+    pub sent_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsentOut {
+    pub consent: bool,
+    pub source: String,
+    pub text_version: Option<String>,
+    pub by: Option<String>,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomerProfile {
+    pub id: i64,
+    pub name: String,
+    pub phone: String,
+    pub dob_day: Option<u32>,
+    pub dob_month: Option<u32>,
+    pub dob_year: Option<i64>,
+    pub anniversary_day: Option<u32>,
+    pub anniversary_month: Option<u32>,
+    pub notes: String,
+    pub consent: bool,
+    pub opted_out: bool,
+    pub metrics: Metrics,
+    pub total_spend_paise: Option<i64>,
+    pub timeline: Vec<TimelineEntry>,
+    pub offers: Vec<OfferOut>,
+    pub messages: Vec<MessageOut>,
+    pub consent_history: Vec<ConsentOut>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomerEdit {
+    pub name: String,
+    #[serde(default)]
+    pub dob_day: Option<u32>,
+    #[serde(default)]
+    pub dob_month: Option<u32>,
+    #[serde(default)]
+    pub dob_year: Option<i64>,
+    #[serde(default)]
+    pub anniversary_day: Option<u32>,
+    #[serde(default)]
+    pub anniversary_month: Option<u32>,
+    #[serde(default)]
+    pub notes: String,
+}
+
+fn birthday_within_week(dob: Option<(u32, u32)>, today: Ymd) -> bool {
+    let Some((d, m)) = dob else { return false };
+    (0..7).any(|i| {
+        let day = dates::from_days(dates::to_days(today) + i);
+        retention::occasion_in_year(d, m, day.y) == Some(day)
+    })
+}
+
+impl Core {
+    fn shows_spend(&self, role: Role) -> AppResult<bool> {
+        Ok(role != Role::Staff || loyalty_settings(self, &self.conn())?.show_spend_to_staff)
+    }
+
+    pub fn customers_list(
+        &self,
+        filter: CustomerFilter,
+        query: &str,
+    ) -> AppResult<Vec<CustomerRow>> {
+        let me = self.require(Permission::CustomerLookup)?;
+        let show = self.shows_spend(me.role)?;
+        let conn = self.conn();
+        let today = dates::ist_date(now_unix());
+        let s = retention::retention_settings(self, &conn)?;
+        let q = query.trim().to_lowercase();
+        let digits: String = q.chars().filter(char::is_ascii_digit).collect();
+        let mut visits: std::collections::HashMap<i64, Vec<Ymd>> = std::collections::HashMap::new();
+        {
+            let mut st = conn.prepare(
+                "SELECT customer_id, date FROM visits WHERE date <= ?1 ORDER BY customer_id, date",
+            )?;
+            for r in st.query_map([today.iso()], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })? {
+                let (id, d) = r?;
+                if let Some(d) = Ymd::parse(&d) {
+                    visits.entry(id).or_default().push(d);
+                }
+            }
+        }
+        let lapsed: std::collections::HashSet<(i64, String)> = {
+            let mut st = conn.prepare(
+                "SELECT customer_id, last_visit FROM lapse_episodes WHERE outcome = 'lapsed'",
+            )?;
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?
+        };
+        let spend: std::collections::HashMap<i64, i64> = {
+            let mut st = conn.prepare(
+                "SELECT customer_id, SUM(total_paise) FROM invoices WHERE customer_id IS NOT NULL
+                   AND doc_type <> 'credit_note' AND status = 'final' GROUP BY customer_id",
+            )?;
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?
+        };
+        let mut st = conn.prepare(
+            "SELECT id, name, phone_e164, marketing_consent, opted_out_at IS NOT NULL, dob_day, dob_month
+             FROM customers WHERE erased_at IS NULL ORDER BY name COLLATE NOCASE",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
+                r.get::<_, bool>(4)?,
+                r.get::<_, Option<u32>>(5)?.zip(r.get::<_, Option<u32>>(6)?),
+            ))
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (id, name, phone, consent, opted_out, dob) = r?;
+            if !q.is_empty()
+                && !name.to_lowercase().contains(&q)
+                && (digits.len() < 3 || !phone.contains(&digits))
+            {
+                continue;
+            }
+            let v = visits.get(&id).map(Vec::as_slice).unwrap_or(&[]);
+            let last = v.last().map(|l| l.iso()).unwrap_or_default();
+            let m = retention::compute(v, today, &s, lapsed.contains(&(id, last)));
+            let row = CustomerRow {
+                id,
+                name,
+                phone,
+                status: m.status,
+                regular: m.regular,
+                visits: m.visit_count,
+                last_visit: m.last_visit,
+                total_spend_paise: show.then(|| spend.get(&id).copied().unwrap_or(0)),
+                consent: consent && !opted_out,
+                opted_out,
+                birthday_this_week: birthday_within_week(dob, today),
+            };
+            let keep = match filter {
+                CustomerFilter::All => true,
+                CustomerFilter::Regular => row.regular && !matches!(row.status, Status::Lapsed),
+                CustomerFilter::AtRisk => row.status == Status::AtRisk,
+                CustomerFilter::Overdue => row.status == Status::Overdue,
+                CustomerFilter::Lapsed => row.status == Status::Lapsed,
+                CustomerFilter::Birthdays => row.birthday_this_week,
+                CustomerFilter::NoConsent => !row.consent,
+            };
+            if keep {
+                out.push(row);
+            }
+            if out.len() >= 1000 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn customer_profile(&self, id: i64) -> AppResult<CustomerProfile> {
+        let me = self.require(Permission::CustomerLookup)?;
+        let show = self.shows_spend(me.role)?;
+        let conn = self.conn();
+        let today = dates::ist_date(now_unix());
+        type Row = (
+            String,
+            String,
+            Option<u32>,
+            Option<u32>,
+            Option<i64>,
+            Option<u32>,
+            Option<u32>,
+            String,
+            bool,
+            bool,
+        );
+        let row: Option<Row> = conn
+            .query_row(
+                "SELECT name, phone_e164, dob_day, dob_month, dob_year, anniversary_day, anniversary_month, notes,
+                        marketing_consent, opted_out_at IS NOT NULL
+                 FROM customers WHERE id = ?1 AND erased_at IS NULL",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?)),
+            )
+            .optional()?;
+        let Some((
+            name,
+            phone,
+            dob_day,
+            dob_month,
+            dob_year,
+            anniversary_day,
+            anniversary_month,
+            notes,
+            consent,
+            opted_out,
+        )) = row
+        else {
+            return Err(AppError::validation("Customer not found."));
+        };
+        let mut st = conn.prepare(
+            "SELECT v.date, v.source, i.number, i.total_paise FROM visits v LEFT JOIN invoices i ON i.id = v.invoice_id
+             WHERE v.customer_id = ?1 ORDER BY v.date DESC LIMIT 200",
+        )?;
+        let timeline: Vec<TimelineEntry> = st
+            .query_map([id], |r| {
+                Ok(TimelineEntry {
+                    date: r.get(0)?,
+                    source: r.get(1)?,
+                    bill_number: r.get(2)?,
+                    total_paise: if show { r.get(3)? } else { None },
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let dates_asc: Vec<Ymd> = timeline
+            .iter()
+            .rev()
+            .filter_map(|t| Ymd::parse(&t.date))
+            .filter(|d| *d <= today)
+            .collect();
+        let s = retention::retention_settings(self, &conn)?;
+        let lapsed = dates_asc
+            .last()
+            .map(|l| {
+                conn.query_row(
+                    "SELECT 1 FROM lapse_episodes WHERE customer_id = ?1 AND last_visit = ?2 AND outcome = 'lapsed'",
+                    params![id, l.iso()],
+                    |_| Ok(()),
+                )
+                .optional()
+            })
+            .transpose()?
+            .flatten()
+            .is_some();
+        let metrics = retention::compute(&dates_asc, today, &s, lapsed);
+        let spend: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(total_paise), 0) FROM invoices WHERE customer_id = ?1 AND doc_type <> 'credit_note' AND status = 'final'",
+            [id],
+            |r| r.get(0),
+        )?;
+        let today_s = today.iso();
+        let mut st = conn.prepare(
+            "SELECT code, kind, label, valid_from, valid_to, redeemed_invoice_id IS NOT NULL, voided_at IS NOT NULL
+             FROM offers WHERE customer_id = ?1 ORDER BY id DESC LIMIT 50",
+        )?;
+        let offers = st
+            .query_map([id], |r| {
+                let (redeemed, voided, to): (bool, bool, String) =
+                    (r.get(5)?, r.get(6)?, r.get(4)?);
+                Ok(OfferOut {
+                    code: r.get(0)?,
+                    kind: r.get(1)?,
+                    label: r.get(2)?,
+                    valid_from: r.get(3)?,
+                    state: if redeemed {
+                        "used"
+                    } else if voided {
+                        "cancelled"
+                    } else if to < today_s {
+                        "expired"
+                    } else {
+                        "open"
+                    }
+                    .into(),
+                    valid_to: to,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut st = conn.prepare("SELECT kind, status, due_on, sent_at FROM messages WHERE customer_id = ?1 ORDER BY id DESC LIMIT 50")?;
+        let messages = st
+            .query_map([id], |r| {
+                Ok(MessageOut {
+                    kind: r.get(0)?,
+                    status: r.get(1)?,
+                    due_on: r.get(2)?,
+                    sent_at: r.get(3)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut st = conn.prepare(
+            "SELECT e.consent, e.source, e.text_version, u.name, e.at FROM consent_events e LEFT JOIN users u ON u.id = e.user_id
+             WHERE e.customer_id = ?1 ORDER BY e.id DESC",
+        )?;
+        let consent_history = st
+            .query_map([id], |r| {
+                Ok(ConsentOut {
+                    consent: r.get(0)?,
+                    source: r.get(1)?,
+                    text_version: r.get(2)?,
+                    by: r.get(3)?,
+                    at: r.get(4)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(CustomerProfile {
+            id,
+            name,
+            phone,
+            dob_day,
+            dob_month,
+            dob_year,
+            anniversary_day,
+            anniversary_month,
+            notes,
+            consent: consent && !opted_out,
+            opted_out,
+            metrics,
+            total_spend_paise: show.then_some(spend),
+            timeline,
+            offers,
+            messages,
+            consent_history,
+        })
+    }
+
+    pub fn customer_update(&self, id: i64, e: CustomerEdit) -> AppResult<()> {
+        let me = self.require(Permission::CustomerAdd)?;
+        let today = dates::ist_date(now_unix());
+        let phone: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT phone_e164 FROM customers WHERE id = ?1 AND erased_at IS NULL",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let phone = phone.ok_or_else(|| AppError::validation("Customer not found."))?;
+        let input = CustomerInput {
+            phone,
+            name: e.name.clone(),
+            dob_day: e.dob_day,
+            dob_month: e.dob_month,
+            dob_year: e.dob_year,
+            anniversary_day: e.anniversary_day,
+            anniversary_month: e.anniversary_month,
+            marketing_consent: false,
+        };
+        let mut errs = customers::validate(&input, today).err().unwrap_or_default();
+        let notes: String = e.notes.trim().to_string();
+        if notes.chars().count() > 500 || notes.chars().any(|c| c.is_control() && c != '\n') {
+            errs.push(crate::catalog::FieldError {
+                field: "notes",
+                message: "Notes can be up to 500 characters.".into(),
+            });
+        }
+        if !errs.is_empty() {
+            return Err(AppError::Fields(errs));
+        }
+        let v = customers::validate(&input, today).expect("checked");
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE customers SET name = ?2, dob_day = ?3, dob_month = ?4, dob_year = ?5, anniversary_day = ?6,
+                    anniversary_month = ?7, notes = ?8, updated_at = ?9 WHERE id = ?1",
+            params![id, v.name, v.dob_day, v.dob_month, v.dob_year, v.anniversary_day, v.anniversary_month, notes, now_unix()],
+        )?;
+        audit::append(
+            &tx,
+            Some(me.user_id),
+            "customer.updated",
+            "customer",
+            &id.to_string(),
+            json!({}),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Give consent (the customer agreed to the current wording) or record
+    /// an opt-out. Opting out cancels every unsent marketing message.
+    pub fn customer_set_consent(&self, id: i64, consent: bool) -> AppResult<()> {
+        let me = self.require(if consent {
+            Permission::CustomerAdd
+        } else {
+            Permission::CustomerLookup
+        })?;
+        let conn = self.conn();
+        let now = now_unix();
+        let tx = conn.unchecked_transaction()?;
+        let exists = tx
+            .query_row(
+                "SELECT 1 FROM customers WHERE id = ?1 AND erased_at IS NULL",
+                [id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(AppError::validation("Customer not found."));
+        }
+        if consent {
+            customers::ensure_consent_text(&tx)?;
+            tx.execute(
+                "UPDATE customers SET marketing_consent = 1, consent_text_version = ?2, consent_at = ?3, consent_by_user = ?4,
+                        opted_out_at = NULL, updated_at = ?3 WHERE id = ?1",
+                params![id, CONSENT_VERSION, now, me.user_id],
+            )?;
+            tx.execute(
+                "INSERT INTO consent_events (customer_id, consent, text_version, source, user_id, at) VALUES (?1, 1, ?2, 'profile', ?3, ?4)",
+                params![id, CONSENT_VERSION, me.user_id, now],
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE customers SET marketing_consent = 0, opted_out_at = ?2, updated_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
+            tx.execute(
+                "INSERT INTO consent_events (customer_id, consent, source, user_id, at) VALUES (?1, 0, 'opt_out', ?2, ?3)",
+                params![id, me.user_id, now],
+            )?;
+            tx.execute(
+                "UPDATE messages SET status = 'cancelled', error = 'Customer opted out'
+                 WHERE customer_id = ?1 AND category = 'marketing' AND status IN ('queued', 'opened', 'failed')",
+                [id],
+            )?;
+        }
+        audit::append(
+            &tx,
+            Some(me.user_id),
+            if consent {
+                "customer.consent"
+            } else {
+                "customer.opt_out"
+            },
+            "customer",
+            &id.to_string(),
+            json!({}),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Erase personal data (data deletion request). Bills keep their amounts
+    /// for tax records but no longer point to a name or number.
+    pub fn customer_erase(&self, id: i64) -> AppResult<()> {
+        let me = self.require(Permission::EraseCustomer)?;
+        let conn = self.conn();
+        let now = now_unix();
+        let tx = conn.unchecked_transaction()?;
+        let exists = tx
+            .query_row(
+                "SELECT 1 FROM customers WHERE id = ?1 AND erased_at IS NULL",
+                [id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(AppError::validation("Customer not found."));
+        }
+        tx.execute(
+            "UPDATE customers SET name = ?2, phone_e164 = NULL, dob_day = NULL, dob_month = NULL, dob_year = NULL,
+                    anniversary_day = NULL, anniversary_month = NULL, notes = '', marketing_consent = 0,
+                    opted_out_at = COALESCE(opted_out_at, ?3), erased_at = ?3, updated_at = ?3 WHERE id = ?1",
+            params![id, format!("Erased customer #{id}"), now],
+        )?;
+        tx.execute(
+            "INSERT INTO consent_events (customer_id, consent, source, user_id, at) VALUES (?1, 0, 'erase', ?2, ?3)",
+            params![id, me.user_id, now],
+        )?;
+        tx.execute(
+            "UPDATE messages SET status = 'cancelled' WHERE customer_id = ?1 AND status IN ('queued', 'opened')",
+            [id],
+        )?;
+        tx.execute(
+            "UPDATE messages SET body = '(erased)', to_e164 = NULL, params_json = '[]' WHERE customer_id = ?1",
+            [id],
+        )?;
+        tx.execute(
+            "UPDATE offers SET voided_at = ?2 WHERE customer_id = ?1 AND redeemed_invoice_id IS NULL AND voided_at IS NULL",
+            params![id, now],
+        )?;
+        audit::append(
+            &tx,
+            Some(me.user_id),
+            "customer.erased",
+            "customer",
+            &id.to_string(),
+            json!({}),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Gym front desk: count a visit without a bill.
+    pub fn customer_checkin(&self, phone: &str) -> AppResult<CustomerSummary> {
+        let me = self.require(Permission::Billing)?;
+        let has = crate::profiles::json(self.business_type())["modules"]
+            .as_array()
+            .is_some_and(|m| m.iter().any(|x| x == "checkIn"));
+        if !has {
+            return Err(AppError::Forbidden);
+        }
+        let p = crate::setup::normalize_in_mobile(phone)
+            .ok_or_else(|| AppError::validation("Enter a 10-digit mobile number."))?;
+        let show = self.shows_spend(me.role)?;
+        let conn = self.conn();
+        let now = self.clock_check(&conn)?;
+        let today = dates::ist_date(now);
+        let id = customers::find_by_phone(&conn, &p)?.ok_or_else(|| {
+            AppError::validation("No member with this number. Add them at the counter first.")
+        })?;
+        let tx = conn.unchecked_transaction()?;
+        let added = tx.execute(
+            "INSERT INTO visits (customer_id, date, source) VALUES (?1, ?2, 'checkin') ON CONFLICT DO NOTHING",
+            params![id, today.iso()],
+        )?;
+        if added > 0 {
+            audit::append(
+                &tx,
+                Some(me.user_id),
+                "customer.checkin",
+                "customer",
+                &id.to_string(),
+                json!({}),
+            )?;
+        }
+        tx.commit()?;
+        customers::summary(&conn, id, today, show)?
+            .ok_or_else(|| AppError::Internal("member vanished".into()))
+    }
+}

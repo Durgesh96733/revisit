@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messages-send-due"
+description = "Enables the messages_send_due command without any pre-configured scope."
+commands.allow = ["messages_send_due"]
+
+[[permission]]
+identifier = "deny-messages-send-due"
+description = "Denies the messages_send_due command without any pre-configured scope."
+commands.deny = ["messages_send_due"]

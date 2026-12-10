@@ -51,6 +51,21 @@ for (const bad of ["whatsapp-web.js", "@whiskeysockets/baileys", "puppeteer", "s
   if (pkgs.includes(`"node_modules/${bad}"`)) fail(`forbidden npm package: ${bad}`);
 }
 
+// --- Outbound links and network: only through the audited choke points
+const shellDir = "apps/desktop/src-tauri/src";
+for (const f of readdirSync(join(root, shellDir))) {
+  const src = read(`${shellDir}/${f}`);
+  if (f !== "cloud.rs" && /\bopen::|ureq::/.test(src)) fail(`${f}: opening links / HTTP is only allowed in cloud.rs`);
+}
+const cloudSrc = read(`${shellDir}/cloud.rs`);
+if (!cloudSrc.includes("is_allowed_link(url)")) fail("cloud.rs must check is_allowed_link before opening a link");
+if (!cloudSrc.includes(".https_only(true)") || !cloudSrc.includes("GRAPH_HOST")) fail("cloud.rs: HTTPS-only to the fixed Graph host");
+for (const f of readdirSync(join(root, "crates/revisit-core/src"))) {
+  if (!f.endsWith(".rs")) continue;
+  const src = read(`crates/revisit-core/src/${f}`);
+  if (/ureq|reqwest|std::net::/.test(src)) fail(`core/${f}: the core must not do network I/O`);
+}
+
 // --- Per-business configs
 for (const t of ["cafe", "salon", "gym", "boutique", "clinic"]) {
   const c = JSON.parse(read(`apps/desktop/src-tauri/tauri.${t}.conf.json`));

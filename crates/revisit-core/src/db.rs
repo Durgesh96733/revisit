@@ -69,7 +69,16 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
     ),
     (2, "catalog", include_str!("../migrations/0002_catalog.sql")),
     (3, "billing", include_str!("../migrations/0003_billing.sql")),
+    (
+        4,
+        "retention",
+        include_str!("../migrations/0004_retention.sql"),
+    ),
 ];
+
+/// Migrations that rebuild a table must run with foreign keys off (SQLite's
+/// documented 12-step procedure); they say so with this marker.
+const FK_OFF_MARKER: &str = "-- revisit:foreign-keys-off";
 
 /// Line endings are normalised so a checkout with CRLF (Git on Windows)
 /// produces the same checksum as one with LF. Otherwise a release built from
@@ -79,6 +88,10 @@ fn checksum(sql: &str) -> String {
 }
 
 pub fn migrate(conn: &mut Connection) -> AppResult<()> {
+    migrate_upto(conn, i64::MAX)
+}
+
+pub(crate) fn migrate_upto(conn: &mut Connection, upto: i64) -> AppResult<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
             version    INTEGER PRIMARY KEY,
@@ -110,16 +123,38 @@ pub fn migrate(conn: &mut Connection) -> AppResult<()> {
     }
 
     for (version, name, sql) in MIGRATIONS {
-        if applied.iter().any(|(v, _)| v == version) {
+        if applied.iter().any(|(v, _)| v == version) || *version > upto {
             continue;
         }
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        tx.execute(
-            "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?1, ?2, ?3, ?4)",
-            params![version, name, checksum(sql), now_unix()],
-        )?;
-        tx.commit()?;
+        let fk_off = sql.contains(FK_OFF_MARKER);
+        if fk_off {
+            conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+        }
+        let result = (|| -> AppResult<()> {
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            if fk_off {
+                let broken: i64 =
+                    tx.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                        r.get(0)
+                    })?;
+                if broken > 0 {
+                    return Err(AppError::Internal(format!(
+                        "migration {version} left {broken} broken references"
+                    )));
+                }
+            }
+            tx.execute(
+                "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?1, ?2, ?3, ?4)",
+                params![version, name, checksum(sql), now_unix()],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })();
+        if fk_off {
+            conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        }
+        result?;
     }
     Ok(())
 }

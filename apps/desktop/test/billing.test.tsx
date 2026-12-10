@@ -12,7 +12,7 @@ const bill = {
     taxablePaise: 25000, gstRateBp: 0, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, staffName: null }],
   payments: [{ mode: "upi", amountPaise: 25000 }], subtotalPaise: 25000, discountPaise: 0, loyaltyPaise: 0, taxablePaise: 25000,
   cgstPaise: 0, sgstPaise: 0, igstPaise: 0, roundoffPaise: 0, totalPaise: 25000, pricesIncludeTax: true,
-  cancelsNumber: null, cancelledByNumber: null, cancelReason: null,
+  cancelsNumber: null, cancelledByNumber: null, cancelReason: null, offerLabel: null, offerPaise: 0,
 };
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -28,7 +28,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "billing_settings_get":
         return { paymentModes: ["cash", "upi"], upiId: "shop@okaxis", footer: "Thanks", roundToRupee: true, paperWidthMm: 80 };
       case "bill_preview":
-        return { lines: [], docType: "bill_of_supply", loyaltyOffer: null, loyaltyAppliedPaise: 0, needsApproval: false, discountCapBp: 1000,
+        return { lines: [], docType: "bill_of_supply", loyaltyOffer: null, loyaltyAppliedPaise: 0, offersAvailable: [], offerAppliedPaise: 0, needsApproval: false, discountCapBp: 1000,
           calc: { lines: [{ grossPaise: 25000, discountPaise: 0, lineDiscountPaise: 0, taxablePaise: 25000, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, totalPaise: 25000 }],
             subtotalPaise: 25000, lineDiscountPaise: 0, billDiscountPaise: 0, discountPaise: 0, taxablePaise: 25000, cgstPaise: 0,
             sgstPaise: 0, igstPaise: 0, taxPaise: 0, roundoffPaise: 0, totalPaise: 25000, discountBp: 0 } };
@@ -68,7 +68,7 @@ describe("billing screen", () => {
     await waitFor(() => expect(calls.some((c) => c.cmd === "bill_save")).toBe(true));
     const input = (calls.find((c) => c.cmd === "bill_save")!.args as { input: Record<string, unknown> }).input;
     expect(input).toEqual({
-      draft: { customerId: null, lines: [{ itemId: 1, variant: null, qty: 1, discount: { kind: "none" }, staffId: null }], applyMilestone: null },
+      draft: { customerId: null, lines: [{ itemId: 1, variant: null, qty: 1, discount: { kind: "none" }, staffId: null }], applyMilestone: null, offerCode: null },
       payments: [{ mode: "cash", amountPaise: 25000, reference: null }],
       expectedTotalPaise: 25000,
       approver: null,

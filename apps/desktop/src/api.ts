@@ -87,7 +87,8 @@ export interface GstMeta {
 
 export type Discount = { kind: "none" } | { kind: "percent"; value: number } | { kind: "flat"; value: number };
 export interface BillLineInput { itemId: number; variant: string | null; qty: number; discount: Discount; staffId: number | null }
-export interface BillDraft { customerId: number | null; lines: BillLineInput[]; applyMilestone: number | null }
+export interface BillDraft { customerId: number | null; lines: BillLineInput[]; applyMilestone: number | null; offerCode: string | null }
+export interface OfferChoice { code: string; label: string; validTo: string; amountPaise: number }
 export interface PaymentInput { mode: PaymentMode; amountPaise: number; reference: string | null }
 export interface SaveBillInput {
   draft: BillDraft;
@@ -112,6 +113,8 @@ export interface BillPreview {
   docType: "tax_invoice" | "bill_of_supply";
   loyaltyOffer: LoyaltyOffer | null;
   loyaltyAppliedPaise: number;
+  offersAvailable: OfferChoice[];
+  offerAppliedPaise: number;
   needsApproval: boolean;
   discountCapBp: number | null;
 }
@@ -144,6 +147,7 @@ export interface BillDetail {
   subtotalPaise: number; discountPaise: number; loyaltyPaise: number; taxablePaise: number;
   cgstPaise: number; sgstPaise: number; igstPaise: number; roundoffPaise: number; totalPaise: number;
   pricesIncludeTax: boolean; cancelsNumber: string | null; cancelledByNumber: string | null; cancelReason: string | null;
+  offerLabel: string | null; offerPaise: number;
 }
 export interface Receipt {
   business: BusinessDetails; logo: string | null; footer: string; paperWidthMm: number; bill: BillDetail;
@@ -171,6 +175,70 @@ export interface LoyaltySettings {
   everyN: { visit: number; reward: Reward } | null;
   minVisitPaise: number;
   showSpendToStaff: boolean;
+}
+
+// ---------------------------------------------------------------- Phase 4: retention + messaging
+
+export type CustomerStatus = "new" | "active" | "atRisk" | "overdue" | "lapsed";
+export type CustomerFilter = "all" | "regular" | "atRisk" | "overdue" | "lapsed" | "birthdays" | "noConsent";
+export type MessageKind = "winback" | "birthday" | "anniversary" | "report";
+export interface QueueItem {
+  id: number; customerId: number | null; name: string; phone: string; kind: MessageKind; body: string;
+  status: "queued" | "opened" | "sent" | "skipped" | "failed" | "cancelled"; mode: "assisted" | "cloud" | null;
+  error: string | null; dueOn: string;
+}
+export interface QueueView {
+  items: QueueItem[]; mode: "assisted" | "automatic"; quietNow: boolean; quietMessage: string | null;
+  sentToday: number; dailyCap: number; cloudPaused: string | null;
+  plan: { winbacks: number; birthdays: number; anniversaries: number; capped: boolean };
+}
+export interface CloudSendSummary { sent: number; failed: number; retryLater: number; stopped: string | null }
+export interface AtRiskRow {
+  customerId: number; name: string; phone: string; lastVisit: string; daysSince: number; usualGapDays: number | null;
+  totalSpendPaise: number; status: CustomerStatus;
+}
+export interface WeeklyReport {
+  date: string; atRisk: AtRiskRow[]; overdueCount: number; lapsedCount: number; nudgesSent: number; cameBack: number;
+  revenueRecoveredPaise: number; revenueRecovered30dPaise: number;
+  upcoming: { customerId: number; name: string; kind: MessageKind; date: string }[];
+  cloudSentThisMonth: number;
+}
+export interface Metrics {
+  visitCount: number; lastVisit: string | null; daysSince: number | null; medianGapDays: number | null;
+  expectedNext: string | null; overdueAfterDays: number | null; regular: boolean; status: CustomerStatus;
+}
+export interface CustomerRow {
+  id: number; name: string; phone: string; status: CustomerStatus; regular: boolean; visits: number;
+  lastVisit: string | null; totalSpendPaise: number | null; consent: boolean; optedOut: boolean; birthdayThisWeek: boolean;
+}
+export interface CustomerProfile {
+  id: number; name: string; phone: string; dobDay: number | null; dobMonth: number | null; dobYear: number | null;
+  anniversaryDay: number | null; anniversaryMonth: number | null; notes: string; consent: boolean; optedOut: boolean;
+  metrics: Metrics; totalSpendPaise: number | null;
+  timeline: { date: string; source: "invoice" | "checkin"; billNumber: string | null; totalPaise: number | null }[];
+  offers: { code: string; kind: string; label: string; validFrom: string; validTo: string; state: "open" | "used" | "expired" | "cancelled" }[];
+  messages: { kind: MessageKind; status: string; dueOn: string; sentAt: number | null }[];
+  consentHistory: { consent: boolean; source: string; textVersion: string | null; by: string | null; at: number }[];
+}
+export interface CustomerEdit {
+  name: string; dobDay: number | null; dobMonth: number | null; dobYear: number | null;
+  anniversaryDay: number | null; anniversaryMonth: number | null; notes: string;
+}
+export interface OfferTemplate { label: string; reward: Reward; validityDays: number }
+export interface Occasion { enabled: boolean; daysBefore: number; offer: OfferTemplate | null; template: string }
+export interface RetentionSettings {
+  regularWindowDays: number; regularMinVisits: number; overdueDays: number | null; minGapFloorDays: number;
+  nudgeGapDays: number; maxNudges: number; lapseAfterDays: number; dailyCap: number;
+  winbackEnabled: boolean; winbackOffer: OfferTemplate | null; winbackTemplate: string;
+  birthday: Occasion; anniversary: Occasion; reportWeekday: number; reportToOwner: boolean;
+}
+export interface CloudConfig {
+  phoneNumberId: string; wabaId: string; language: string; templateWinback: string; templateBirthday: string;
+  templateAnniversary: string; templateReport: string; tokenHint: string; pausedReason: string | null;
+}
+export interface CloudSetup {
+  phoneNumberId: string; wabaId: string; language: string; templateWinback: string; templateBirthday: string;
+  templateAnniversary: string; templateReport: string; token: string;
 }
 
 export interface ApiError {
@@ -252,6 +320,25 @@ export const api = {
   staffForBilling: () => invoke<[number, string][]>("staff_for_billing"),
   receipt: (id: number) => invoke<Receipt>("receipt", { id }),
   upiQr: (amountPaise: number) => invoke<UpiQr | null>("upi_qr", { amountPaise }),
+
+  messagesQueue: () => invoke<QueueView>("messages_queue"),
+  messageOpen: (id: number) => invoke<void>("message_open", { id }),
+  messageMark: (id: number, sent: boolean) => invoke<void>("message_mark", { id, sent }),
+  messagesSendDue: () => invoke<CloudSendSummary>("messages_send_due"),
+  weeklyReport: () => invoke<WeeklyReport>("weekly_report"),
+  openChat: (customerId: number) => invoke<void>("open_chat", { customerId }),
+  retentionSettingsGet: () => invoke<RetentionSettings>("retention_settings_get"),
+  retentionSettingsUpdate: (settings: RetentionSettings) => invoke<RetentionSettings>("retention_settings_update", { settings }),
+  messagingSettingsGet: () => invoke<{ settings: MessagingSettings; cloud: CloudConfig | null }>("messaging_settings_get"),
+  messagingSettingsUpdate: (settings: MessagingSettings) => invoke<MessagingSettings>("messaging_settings_update", { settings }),
+  cloudConnect: (setup: CloudSetup) => invoke<CloudConfig>("cloud_connect", { setup }),
+  cloudDisconnect: () => invoke<void>("cloud_disconnect"),
+  customersList: (filter: CustomerFilter, query: string) => invoke<CustomerRow[]>("customers_list", { filter, query }),
+  customerProfile: (id: number) => invoke<CustomerProfile>("customer_profile", { id }),
+  customerUpdate: (id: number, edit: CustomerEdit) => invoke<void>("customer_update", { id, edit }),
+  customerSetConsent: (id: number, consent: boolean) => invoke<void>("customer_set_consent", { id, consent }),
+  customerErase: (id: number) => invoke<void>("customer_erase", { id }),
+  customerCheckin: (phone: string) => invoke<CustomerSummary>("customer_checkin", { phone }),
 };
 
 /** Field-level errors from an API error, keyed by field name. */
