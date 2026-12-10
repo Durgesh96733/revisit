@@ -74,15 +74,6 @@ fn checksum(sql: &str) -> String {
     hex::encode(Sha256::digest(sql.replace("\r\n", "\n").as_bytes()))
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn checksum_ignores_line_endings() {
-        assert_eq!(super::checksum("a;\nb;\n"), super::checksum("a;\r\nb;\r\n"));
-        assert_ne!(super::checksum("a;\n"), super::checksum("b;\n"));
-    }
-}
-
 pub fn migrate(conn: &mut Connection) -> AppResult<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -170,4 +161,13 @@ pub fn put_secret(conn: &Connection, key: &str, value: &[u8]) -> AppResult<()> {
         params![key, value],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn checksum_ignores_line_endings() {
+        assert_eq!(super::checksum("a;\nb;\n"), super::checksum("a;\r\nb;\r\n"));
+        assert_ne!(super::checksum("a;\n"), super::checksum("b;\n"));
+    }
 }
