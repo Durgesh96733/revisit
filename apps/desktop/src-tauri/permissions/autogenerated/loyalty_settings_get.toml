@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-loyalty-settings-get"
+description = "Enables the loyalty_settings_get command without any pre-configured scope."
+commands.allow = ["loyalty_settings_get"]
+
+[[permission]]
+identifier = "deny-loyalty-settings-get"
+description = "Denies the loyalty_settings_get command without any pre-configured scope."
+commands.deny = ["loyalty_settings_get"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-upi-qr"
+description = "Enables the upi_qr command without any pre-configured scope."
+commands.allow = ["upi_qr"]
+
+[[permission]]
+identifier = "deny-upi-qr"
+description = "Denies the upi_qr command without any pre-configured scope."
+commands.deny = ["upi_qr"]

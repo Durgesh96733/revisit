@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-customer-lookup"
+description = "Enables the customer_lookup command without any pre-configured scope."
+commands.allow = ["customer_lookup"]
+
+[[permission]]
+identifier = "deny-customer-lookup"
+description = "Denies the customer_lookup command without any pre-configured scope."
+commands.deny = ["customer_lookup"]

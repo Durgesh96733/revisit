@@ -12,6 +12,7 @@ base64 = "0.23.1"
 csv = "1.4.0"
 getrandom = "0.4"
 hex = "0.4.3"
+qrcode = { version = "0.15.0", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 serde = { version = "1.0.230", features = ["derive"] }

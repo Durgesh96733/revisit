@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Phase 3 — Billing
+- Billing screen opens after sign-in: tap or type to add items, sizes, quantity buttons, per-line discount, "served by" for salons.
+- Customer by mobile number: shows the visit number, last visit, usual gap and birthday week; quick add with opt-in WhatsApp consent.
+- Loyalty: the app suggests the reward on milestone visits (per-business defaults, editable); each reward can be used once.
+- Payments: cash with change, UPI with an on-screen QR (amount pre-filled), card, other, and part cash/part other.
+- Discount limits per role; above the limit an owner or manager enters their PIN.
+- Bills are numbered without gaps, can't be edited or deleted, and are hash-chained; cancel makes a credit note (owner/manager, with a reason).
+- Hold a bill and continue it later; an unfinished bill survives auto-lock for the same person.
+- Receipts for 58/80 mm printers (tax invoice, bill of supply, credit note); save as PDF with Windows' built-in printer.
+- Bills list with reprint; Day end report with sales, refunds, payment modes, discounts, PIN approvals, rewards by staff, held bills, and a cash drawer count that is saved once.
+- Billing date can't go backwards if the computer clock is changed.
+
 ### Phase 2 — Setup wizard + Catalog
 - First-run wizard in 5 steps with progress and Back: what you sell (business templates, pre-ticked), business details (logo, GSTIN with checksum), bills & payments, WhatsApp (optional), owner PIN + Recovery Key. Nothing is saved for real until the last step.
 - Bulk add: paste rows from Excel/Sheets or import a CSV file (template provided). Every row is checked; problem rows are listed with reasons and never added.

@@ -23,3 +23,15 @@ body { @apply bg-slate-50 text-slate-900 antialiased; font-size: 16px; }
   .print-area, .print-area * { visibility: visible; }
   .print-area { position: absolute; inset: 0; padding: 2rem; color: #000; }
 }
+
+/* Receipts: width follows the printer paper (Settings → Billing). Named
+   pages give each paper width its own @page size without inline styles. */
+.receipt[data-paper="58"] { width: 58mm; }
+.receipt[data-paper="80"] { width: 80mm; }
+@page receipt58 { size: 58mm auto; margin: 0; }
+@page receipt80 { size: 80mm auto; margin: 0; }
+@media print {
+  .receipt.print-area { padding: 2mm; box-shadow: none; inset: 0 auto auto 0; }
+  .receipt[data-paper="58"] { page: receipt58; }
+  .receipt[data-paper="80"] { page: receipt80; }
+}

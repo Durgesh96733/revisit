@@ -53,6 +53,29 @@ pub struct BillingSettings {
     pub footer: String,
     pub round_to_rupee: bool,
     pub paper_width_mm: u8,
+    /// Catalog prices already include GST (what the customer pays). Most
+    /// small shops price this way; cafés that add GST on top can switch it off.
+    #[serde(default = "yes")]
+    pub prices_include_tax: bool,
+    /// Allow a bill without customer details ("Walk-in").
+    #[serde(default = "yes")]
+    pub allow_walkin: bool,
+    /// Largest total discount (basis points of the bill) without an
+    /// owner/manager PIN. Owner: no limit.
+    #[serde(default = "default_staff_cap")]
+    pub staff_discount_cap_bp: i64,
+    #[serde(default = "default_manager_cap")]
+    pub manager_discount_cap_bp: i64,
+}
+
+fn yes() -> bool {
+    true
+}
+fn default_staff_cap() -> i64 {
+    1000
+}
+fn default_manager_cap() -> i64 {
+    5000
 }
 
 impl Default for BillingSettings {
@@ -63,6 +86,21 @@ impl Default for BillingSettings {
             footer: "Thank you! Visit again.".into(),
             round_to_rupee: true,
             paper_width_mm: 80,
+            prices_include_tax: true,
+            allow_walkin: true,
+            staff_discount_cap_bp: default_staff_cap(),
+            manager_discount_cap_bp: default_manager_cap(),
+        }
+    }
+}
+
+impl PaymentMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PaymentMode::Cash => "cash",
+            PaymentMode::Upi => "upi",
+            PaymentMode::Card => "card",
+            PaymentMode::Other => "other",
         }
     }
 }
@@ -277,6 +315,14 @@ pub fn validate_billing(b: &BillingSettings) -> Result<BillingSettings, Vec<Fiel
     out.footer = plain(&b.footer, "footer", "Bill footer", 0, 200, &mut errs);
     if !matches!(b.paper_width_mm, 58 | 80) {
         errs.push(fe("paperWidthMm", "Choose 58 mm or 80 mm paper."));
+    }
+    if !(0..=10_000).contains(&b.staff_discount_cap_bp)
+        || !(0..=10_000).contains(&b.manager_discount_cap_bp)
+    {
+        errs.push(fe(
+            "discountCaps",
+            "Discount limits must be between 0% and 100%.",
+        ));
     }
     if errs.is_empty() { Ok(out) } else { Err(errs) }
 }

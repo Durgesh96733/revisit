@@ -21,16 +21,16 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.1 Billing & money fraud
 | # | Item | Status |
 |---|---|---|
-| 1 | Deleting/editing saved bills | ⏳ Phase 3 (immutable invoices, cancel + credit note) |
-| 2 | Invoice number gaps/reuse | ⏳ Phase 3 |
-| 3 | Backdating / clock tampering | ⏳ Phase 3 (monotonic last-seen time). Note: PIN lockouts already use a monotonic clock (A5). |
-| 4 | Discount abuse | 🟡 No zero-price items unless the **owner** marks them free (enforced in Rust and by a DB `CHECK`) [`item_rules`, `manager_edits_catalog_but_cannot_make_free_items`]; no negative prices. Discount caps — Phase 3. |
+| 1 | Deleting/editing saved bills | ✅ Bills, lines and payments are immutable (SQL triggers). The only change allowed is final → cancelled, and only when a credit note for it exists. Every bill is hash-chained over its header, lines and payments; Day end and Settings → Security show a broken chain [`saved_bills_cannot_be_edited_or_deleted_and_tampering_is_detected`, `cancel_issues_a_credit_note_and_only_managers_can_do_it`] |
+| 2 | Invoice number gaps/reuse | ✅ One counter per series and financial year, advanced inside the saving transaction, so a crash rolls the number back too; numbers are unique per series/FY; gaps are detected and shown on Day end [`a_failed_save_leaves_no_gap_in_numbering`, `a_bill_is_numbered_totalled_and_sealed`] |
+| 3 | Backdating / clock tampering | ✅ The latest time ever seen is stored; if the clock is more than 5 minutes behind it, billing and cancelling stop with a plain message and the event is audited. Bill dates always come from the computer clock, never the UI [`billing_stops_if_the_clock_goes_back`] |
+| 4 | Discount abuse | ✅ No zero-price items unless the **owner** marks them free [`item_rules`, `manager_edits_catalog_but_cannot_make_free_items`]. Discount limits per role (staff 10%, manager 50% by default; owner sets them after re-entering the PIN). Above the limit an owner/manager PIN is required (lockout applies), the approver is stored on the bill and audited, and Day end counts PIN-approved discounts [`staff_discount_above_the_limit_needs_a_manager_pin`] |
 | 5 | Offer abuse | ⏳ Phase 4 |
-| 6 | Fake customers to farm offers | ⏳ Phase 3/4 |
-| 7 | Price changes to old bills | 🟡 Every price and GST-rate change is audited with old and new values [`price_changes_are_audited_with_old_and_new`]; items can't be deleted, only deactivated (SQL trigger). Bill-line snapshots — Phase 3. |
-| 8 | Rounding and tax errors | ⏳ Phase 3 (integer paise; profile prices already validated as integer paise) |
-| 9 | Parked bills hiding sales | ⏳ Phase 3 |
-| 10 | Cash drawer reconciliation | ⏳ Phase 3 |
+| 6 | Fake customers to farm offers | 🟡 One customer per mobile number (unique, Indian mobile format only); visits come only from saved bills, at most one per day, with an optional minimum bill; rewards given are listed per staff member on Day end. Offer-farming checks for win-back offers — Phase 4. |
+| 7 | Price changes to old bills | ✅ Every price and GST-rate change is audited [`price_changes_are_audited_with_old_and_new`]; items can't be deleted. Each bill line stores its own name, price, HSN/SAC and GST rate, so catalog edits never change old bills. |
+| 8 | Rounding and tax errors | ✅ Integer paise and basis points end to end; one documented rounding rule (half-up, per line, largest-remainder split of bill discounts, CGST = SGST ± 1 paisa); 3,000-case property test that totals always add up; DB `CHECK`s on every total [`billcalc::tests`] |
+| 9 | Parked bills hiding sales | ✅ Held bills are not sales and never get a number; any still open at day end are listed on the Day end report [`held_bills_and_day_close`] |
+| 10 | Cash drawer reconciliation | ✅ Day end: opening cash + cash sales − cash refunds = expected; counted amount and difference are saved once and can't be changed (SQL triggers) [`held_bills_and_day_close`] |
 
 ### 9.2 Authentication & access control
 | # | Item | Status |
@@ -62,7 +62,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 27 | Path traversal | ✅ The UI never sends a file path. CSV import, logo and the CSV template use native Windows dialogs opened **in Rust**; Rust reads the chosen file with a hard size cap and passes only bytes to the core. No fs/dialog permissions are granted to the webview [`check-security-config`]. |
 | 28 | Malicious import files | ✅ CSV/pasted rows: 1 MB / 2,000-row / 200-char-cell limits, strict known columns, typed parsing (integer paise, basis points), formula-looking cells rejected, every row validated with per-row reasons; bad rows are never imported, and imports are re-validated on save [`csv_bad_rows_are_reported_not_imported`, `bad_import_rows_are_reported_not_imported`, `import_limits_and_headers`]. Logo: type sniffed from content (PNG/JPEG only), 2 MB cap, decoder dimension/memory limits, resized and re-encoded to a fresh PNG (strips metadata and appended payloads) [`logo_is_sniffed_capped_and_reencoded`]. |
 | 29 | CSV/Excel formula injection | 🟡 Text starting with `=`, `+`, `-`, `@`, tab or CR is refused in item names, categories and imports, so it never enters the DB. Export escaping — Phase 5. |
-| 30 | PDF/print injection | ⏳ Phase 3 |
+| 30 | PDF/print injection | ✅ Receipts are rendered by React from typed data (all text escaped; no HTML strings); no PDF library is bundled — "Save as PDF" uses Windows' built-in printer. Customer phone is masked to the last 4 digits on printouts [`billing.test.tsx`] |
 | 31 | DLL hijacking / installer | 🟡 Per-user NSIS install, no admin; downgrades disabled [`check-security-config`]. Code signing — Phase 6. |
 | 32 | Single instance | ✅ Tauri single-instance plugin focuses the first window; plus an exclusive OS file lock in the data directory so the DB can never be opened twice [`second_instance_is_refused`] |
 
@@ -82,12 +82,12 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.6a Visit-count / loyalty
 | # | Item | Status |
 |---|---|---|
-| 58–61 | Visit inflation, double milestones, friend abuse, visibility | ⏳ Phase 3 |
+| 58–61 | Visit inflation, double milestones, friend abuse, visibility | ✅/🟡 One visit per customer per day, recomputed when a bill is cancelled; optional minimum bill for a visit. A milestone reward can be used once (partial unique index; cancelling the bill gives it back). Rewards are suggested by the app, never typed in, and listed per staff member at day end. Owner chooses whether staff see a customer's total spend [`loyalty_reward_is_offered_on_the_milestone_and_used_once`, `a_second_redemption_is_impossible_even_directly`]. Friend-abuse heuristics (many rewards on numbers added by one staff member) — Phase 5 reports. |
 
 ### 9.7 Privacy & legal (India)
 | # | Item | Status |
 |---|---|---|
-| 43–47 | Consent records, minimisation, erasure, privacy notice, compliance notes | ⏳ Phases 3–6 |
+| 43–47 | Consent records, minimisation, erasure, privacy notice, compliance notes | 🟡 Marketing consent is opt-in (unticked by default) and stores the exact wording version, time and staff member (DB `CHECK`). Only mobile and name are required. Erasure, privacy notice — Phases 4–6. |
 
 ### 9.7a GST
 | # | Item | Status |
@@ -101,7 +101,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 49 | Compromised dependency or CI | 🟡 Lockfiles committed and `--locked`/`npm ci` used; `cargo audit` + `npm audit --audit-level=high` in CI; CodeQL (JS/TS, Rust, Actions); every Action pinned to a full commit SHA; `permissions: contents: read` by default; `persist-credentials: false`; release publishing only in the `release` environment on `v*` tags; SBOM + SHA-256 checksums per release; Dependabot. **Remaining:** code signing and updater signing secrets — Phase 6. |
 | 50 | Secrets committed | ✅ gitleaks in CI (full history) and as an optional pre-commit hook; `.gitignore` covers `.env`, keys, DBs, backups; `.env.example` has placeholders only |
 
-## Additional loopholes found in review (Phases 1–2)
+## Additional loopholes found in review (Phases 1–3)
 
 | ID | Loophole | Fix |
 |---|---|---|
@@ -133,6 +133,16 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | A26 | Bill numbers longer than GST's 16-character limit | Prefix limited to 4 characters (`PREFIX/YY-YY/NNNNN` = 16) |
 | A27 | Wrong GSTIN for the business's own state | GSTIN checksum validated; its state code must match the chosen state [`business_rules`, `every_single_char_typo_is_caught`] |
 | A28 | A staff member opening the CSV file dialog to probe the disk | Role is checked before any dialog opens |
+| A29 | A modified UI sending its own prices, totals, tax or reward amounts | The UI sends only item ids, quantities and requested discounts; Rust recomputes everything from the catalog inside the save transaction and refuses if the total differs from what the cashier saw [`payments_must_match_and_the_total_must_be_what_the_cashier_saw`] |
+| A30 | Staff approving their own big discount, or a manager approving above the manager limit | Approver must be an active owner/manager whose own limit covers the discount; their PIN goes through the normal lockout [`staff_discount_above_the_limit_needs_a_manager_pin`] |
+| A31 | Using the same loyalty reward twice (two counters, or a fast double click) | Partial unique index on live redemptions; the second save fails and rolls back, number included [`a_second_redemption_is_impossible_even_directly`] |
+| A32 | Marking a bill "cancelled" directly in the database to hide a sale | Trigger only allows it when a sealed credit note for that bill exists [`saved_bills_cannot_be_edited_or_deleted_and_tampering_is_detected`] |
+| A33 | Inactive items, unknown staff or a deleted customer on a bill | Rejected at save; staff-served ids must be active users [`inactive_items_and_unknown_staff_are_refused`] |
+| A34 | Staff browsing older bills or reports | Staff see and reprint only today's bills; reports and other dates need manager/owner [`staff_see_only_todays_bills`] |
+| A35 | An unfinished bill being shown to the next person after auto-lock | Kept in memory only, per user, and given back only to the same person; never written to disk [`billing.test.tsx`] |
+| A36 | Payment link injection through the business name or UPI ID | UPI ID validated at setup; every link parameter is percent-encoded; amount is integer paise from Rust [`upi_link_is_encoded_and_exact`] |
+| A37 | Closing a future day, or closing a day twice to change the cash count | Refused; closings are immutable (SQL triggers) [`held_bills_and_day_close`] |
+| A38 | Very long payment references, reasons or held-bill data filling the disk | Length caps in the shell, in Rust and as DB `CHECK`s (reference 40, reason 200, held bill 200 KB) |
 
 ## Known limitations
 
@@ -142,6 +152,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
   hash in backups and the weekly owner report (Phase 4/6) so rewrites become
   detectable against an external copy. Use a separate Windows account for
   staff where possible.
+- **Bill hash chain is unkeyed** (same limit as the audit log): someone with the DB key could rewrite bills and recompute every hash. The external copy of the chain head (Phase 4/6) covers both.
 - **Unsigned installers** until Phase 6 (see README checksum instructions).
 - **Lock on Windows lock/sleep** not yet wired (Phase 5); idle auto-lock works.
 - `cargo audit` (2026-12-09): 0 vulnerabilities. 11 warnings, all transitive through Tauri: unmaintained crates (chrono, proc-macro-error, unic-*, zbus/zvariant) and one unsound API in `glib`, which is only used by the Linux webview backend and is not in Windows builds. Re-checked by Dependabot and CI.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-staff-for-billing"
+description = "Enables the staff_for_billing command without any pre-configured scope."
+commands.allow = ["staff_for_billing"]
+
+[[permission]]
+identifier = "deny-staff-for-billing"
+description = "Denies the staff_for_billing command without any pre-configured scope."
+commands.deny = ["staff_for_billing"]

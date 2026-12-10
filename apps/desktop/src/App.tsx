@@ -7,8 +7,11 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { Catalog, type CatalogIntent } from "./screens/Catalog";
 import { Wizard } from "./screens/setup/Wizard";
 import { Settings } from "./screens/Settings";
+import { Billing } from "./screens/Billing";
+import { Bills } from "./screens/Bills";
+import { DayEnd } from "./screens/DayEnd";
 
-type Page = "home" | "catalog" | "settings";
+type Page = "billing" | "bills" | "day" | "catalog" | "settings";
 const HEARTBEAT_MS = 30_000;
 const POLL_MS = 10_000;
 
@@ -20,7 +23,7 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   // Bumped on every sign-in/out so all screen state is thrown away on user switch.
   const [sessionKey, setSessionKey] = useState(0);
-  const [page, setPage] = useState<Page>("home");
+  const [page, setPage] = useState<Page>("billing");
   const [intent, setIntent] = useState<CatalogIntent>({ kind: "none" });
   const [palette, setPalette] = useState(false);
   const [lastUserId, setLastUserId] = useState<number | null>(null);
@@ -33,7 +36,7 @@ export function App() {
       setStatus((prev) => {
         if (prev?.session && !s.session) {
           setSessionKey((k) => k + 1); // auto-locked by backend
-          setPage("home");
+          setPage("billing");
           setPalette(false);
           setNotice(t("app.autoLocked", { min: Math.round(s.idle_timeout_secs / 60) }));
         }
@@ -79,7 +82,7 @@ export function App() {
   const signedIn = (r: LoginResult) => {
     setLastUserId(r.session.user_id);
     setSessionKey((k) => k + 1);
-    setPage("home");
+    setPage("billing");
     setPalette(false);
     setNotice(r.lockouts_since_last_owner_login > 0 ? t("app.lockouts", { count: r.lockouts_since_last_owner_login }) : null);
     refresh();
@@ -128,7 +131,9 @@ export function App() {
     ...(canEditCatalog ? [{ id: "add", label: t("palette.addItem", { item: itemWord }), hint: t("nav.catalog"), run: () => openCatalog({ kind: "add" }) }] : []),
     { id: "find", label: canEditCatalog ? t("palette.editPrice") : t("palette.findItem"), hint: t("nav.catalog"), run: () => openCatalog({ kind: "search" }) },
     { id: "catalog", label: t("palette.openCatalog"), run: () => openCatalog({ kind: "none" }) },
-    { id: "home", label: t("nav.home"), run: () => setPage("home") },
+    { id: "billing", label: t("nav.billing"), hint: "F9", run: () => setPage("billing") },
+    { id: "bills", label: t("nav.bills"), run: () => setPage("bills") },
+    ...(canEditCatalog ? [{ id: "day", label: t("nav.dayEnd"), run: () => setPage("day") }] : []),
     ...(isOwner ? [{ id: "settings", label: t("nav.settings"), run: () => setPage("settings") }] : []),
     { id: "lock", label: t("nav.lock"), hint: t("palette.lockHint"), run: lock },
   ];
@@ -136,7 +141,9 @@ export function App() {
     <div className="flex h-full" key={sessionKey}>
       <nav className="flex w-56 flex-col gap-1 bg-white p-4 shadow-sm dark:bg-slate-800">
         <div className="mb-4 font-semibold text-accent">{profile.productName}</div>
-        <button className="btn-ghost justify-start" onClick={() => setPage("home")}>{t("nav.home")}</button>
+        <button className="btn-ghost justify-start" onClick={() => setPage("billing")}>{t("nav.billing")}</button>
+        <button className="btn-ghost justify-start" onClick={() => setPage("bills")}>{t("nav.bills")}</button>
+        {canEditCatalog && <button className="btn-ghost justify-start" onClick={() => setPage("day")}>{t("nav.dayEnd")}</button>}
         <button className="btn-ghost justify-start" onClick={() => openCatalog({ kind: "none" })}>{t("nav.catalog")}</button>
         {isOwner && <button className="btn-ghost justify-start" onClick={() => setPage("settings")}>{t("nav.settings")}</button>}
         <div className="flex-1" />
@@ -146,12 +153,10 @@ export function App() {
       <main className="flex-1 space-y-4 overflow-auto p-8">
         {!status.audit_ok && isOwner && <p className="err" role="alert">{t("app.auditBroken")}</p>}
         {notice && isOwner && <p className="err" role="alert">{notice}</p>}
-        <p className="text-slate-500">{t("home.signedInAs", { name: s.name, role: t(`role.${s.role}`) })}</p>
-        {page === "home" && (
-          <div className="card">
-            <p>{t("home.comingSoon", { customers: profile.terminology.customers })}</p>
-          </div>
-        )}
+        <p className="text-sm text-slate-500">{t("home.signedInAs", { name: s.name, role: t(`role.${s.role}`) })}</p>
+        {page === "billing" && <Billing profile={profile} role={s.role} userId={s.user_id} userName={s.name} />}
+        {page === "bills" && <Bills role={s.role} />}
+        {page === "day" && canEditCatalog && <DayEnd />}
         {page === "catalog" && <Catalog profile={profile} role={s.role} intent={intent} />}
         {page === "settings" && isOwner && <Settings idleSecs={status.idle_timeout_secs} onChanged={refresh} />}
       </main>

@@ -7,8 +7,16 @@ mod keys;
 
 use revisit_core::app::{AppStatus, LoginResult, OwnerSetupChallenge, SessionInfo, UserSummary};
 use revisit_core::audit::AuditReport;
+use revisit_core::billing::{
+    BillDetail, BillDraft, BillListItem, BillPreview, ChainReport, DayReport, LoyaltySettings,
+    ParkedBill, SaveBillInput, SavedBill,
+};
 use revisit_core::catalog::{ImportPreview, Item, ItemInput, MAX_IMPORT_BYTES};
-use revisit_core::setup::{BillingSettings, BusinessDetails, MessagingSettings, SetupDraft};
+use revisit_core::customers::{CustomerInput, CustomerSummary};
+use revisit_core::receipt::{Receipt, UpiQr};
+use revisit_core::setup::{
+    BillingSettings, BusinessDetails, MessagingSettings, PaymentMode, SetupDraft,
+};
 use revisit_core::{AppError, AppResult, BusinessType, Core, Role};
 use serde::Serialize;
 use std::sync::Arc;
@@ -420,6 +428,161 @@ fn business_details(state: tauri::State<'_, AppCore>) -> AppResult<Option<Busine
     state.get()?.business_details()
 }
 
+// ---------------------------------------------------------------- Phase 3: billing
+
+#[tauri::command]
+fn customer_lookup(
+    state: tauri::State<'_, AppCore>,
+    phone: String,
+) -> AppResult<Option<CustomerSummary>> {
+    cap(&phone, 40)?;
+    state.get()?.customer_lookup(&phone)
+}
+
+#[tauri::command]
+fn customer_create(
+    state: tauri::State<'_, AppCore>,
+    customer: CustomerInput,
+) -> AppResult<CustomerSummary> {
+    cap(&customer.name, MAX_NAME)?;
+    cap(&customer.phone, 40)?;
+    state.get()?.customer_create(customer)
+}
+
+#[tauri::command]
+fn consent_text(state: tauri::State<'_, AppCore>) -> AppResult<&'static str> {
+    Ok(state.get()?.consent_text())
+}
+
+#[tauri::command]
+fn bill_preview(state: tauri::State<'_, AppCore>, draft: BillDraft) -> AppResult<BillPreview> {
+    state.get()?.bill_preview(&draft)
+}
+
+#[tauri::command]
+async fn bill_save(state: tauri::State<'_, AppCore>, input: SaveBillInput) -> AppResult<SavedBill> {
+    if let Some(a) = &input.approver {
+        cap(&a.secret, MAX_SECRET)?;
+    }
+    blocking(&state, move |c| c.bill_save(&input)).await
+}
+
+#[tauri::command]
+fn bills_for_day(
+    state: tauri::State<'_, AppCore>,
+    date: Option<String>,
+) -> AppResult<Vec<BillListItem>> {
+    state.get()?.bills_for_day(date.as_deref())
+}
+
+#[tauri::command]
+fn bill_detail(state: tauri::State<'_, AppCore>, id: i64) -> AppResult<BillDetail> {
+    state.get()?.bill_detail(id)
+}
+
+#[tauri::command]
+fn bill_cancel(
+    state: tauri::State<'_, AppCore>,
+    id: i64,
+    reason: String,
+    refund_mode: PaymentMode,
+) -> AppResult<SavedBill> {
+    cap(&reason, 1000)?;
+    state.get()?.bill_cancel(id, &reason, refund_mode)
+}
+
+#[tauri::command]
+fn bill_park(
+    state: tauri::State<'_, AppCore>,
+    label: String,
+    draft: serde_json::Value,
+) -> AppResult<i64> {
+    cap(&label, MAX_NAME)?;
+    state.get()?.bill_park(&label, draft)
+}
+
+#[tauri::command]
+fn parked_list(state: tauri::State<'_, AppCore>) -> AppResult<Vec<ParkedBill>> {
+    state.get()?.parked_list()
+}
+
+#[tauri::command]
+fn parked_take(state: tauri::State<'_, AppCore>, id: i64) -> AppResult<serde_json::Value> {
+    state.get()?.parked_take(id)
+}
+
+#[tauri::command]
+fn day_report(state: tauri::State<'_, AppCore>, date: String) -> AppResult<DayReport> {
+    cap(&date, 20)?;
+    state.get()?.day_report(&date)
+}
+
+#[tauri::command]
+fn day_close(
+    state: tauri::State<'_, AppCore>,
+    date: String,
+    opening_paise: i64,
+    counted_paise: i64,
+    note: String,
+) -> AppResult<DayReport> {
+    cap(&date, 20)?;
+    cap(&note, 2000)?;
+    state
+        .get()?
+        .day_close(&date, opening_paise, counted_paise, &note)
+}
+
+#[tauri::command]
+fn billing_settings_get(state: tauri::State<'_, AppCore>) -> AppResult<BillingSettings> {
+    state.get()?.billing_settings_get()
+}
+
+#[tauri::command]
+fn billing_settings_update(
+    state: tauri::State<'_, AppCore>,
+    settings: BillingSettings,
+) -> AppResult<BillingSettings> {
+    state.get()?.billing_settings_update(settings)
+}
+
+#[tauri::command]
+fn loyalty_settings_get(state: tauri::State<'_, AppCore>) -> AppResult<LoyaltySettings> {
+    state.get()?.loyalty_settings_get()
+}
+
+#[tauri::command]
+fn loyalty_settings_update(
+    state: tauri::State<'_, AppCore>,
+    settings: LoyaltySettings,
+) -> AppResult<LoyaltySettings> {
+    state.get()?.loyalty_settings_update(settings)
+}
+
+#[tauri::command]
+fn top_items(state: tauri::State<'_, AppCore>) -> AppResult<Vec<i64>> {
+    state.get()?.top_items(12)
+}
+
+#[tauri::command]
+fn verify_invoices(state: tauri::State<'_, AppCore>) -> AppResult<ChainReport> {
+    state.get()?.verify_invoices()
+}
+
+#[tauri::command]
+fn staff_for_billing(state: tauri::State<'_, AppCore>) -> AppResult<Vec<(i64, String)>> {
+    state.get()?.staff_for_billing()
+}
+
+#[tauri::command]
+fn upi_qr(state: tauri::State<'_, AppCore>, amount_paise: i64) -> AppResult<Option<UpiQr>> {
+    state.get()?.upi_qr(amount_paise)
+}
+
+#[tauri::command]
+fn receipt(state: tauri::State<'_, AppCore>, id: i64) -> AppResult<Receipt> {
+    state.get()?.receipt(id)
+}
+
 // ---------------------------------------------------------------- navigation guard
 
 /// The webview may only ever show the bundled app. External links (WhatsApp,
@@ -521,6 +684,28 @@ pub fn run() {
             catalog_import_csv_file,
             catalog_import,
             business_details,
+            customer_lookup,
+            customer_create,
+            consent_text,
+            bill_preview,
+            bill_save,
+            bills_for_day,
+            bill_detail,
+            bill_cancel,
+            bill_park,
+            parked_list,
+            parked_take,
+            day_report,
+            day_close,
+            billing_settings_get,
+            billing_settings_update,
+            loyalty_settings_get,
+            loyalty_settings_update,
+            top_items,
+            verify_invoices,
+            staff_for_billing,
+            receipt,
+            upi_qr,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Revisit");

@@ -60,6 +60,10 @@ export interface BillingSettings {
   footer: string;
   roundToRupee: boolean;
   paperWidthMm: number;
+  pricesIncludeTax?: boolean;
+  allowWalkin?: boolean;
+  staffDiscountCapBp?: number;
+  managerDiscountCapBp?: number;
 }
 export interface MessagingSettings {
   mode: "assisted" | "automatic";
@@ -76,6 +80,97 @@ export interface SetupDraft {
 export interface GstMeta {
   config: { version: string; checked_on: string; current_rates_bp: number[]; legacy_rates_bp: number[] };
   states: { code: string; name: string }[];
+}
+
+
+// ---------------------------------------------------------------- Phase 3: billing
+
+export type Discount = { kind: "none" } | { kind: "percent"; value: number } | { kind: "flat"; value: number };
+export interface BillLineInput { itemId: number; variant: string | null; qty: number; discount: Discount; staffId: number | null }
+export interface BillDraft { customerId: number | null; lines: BillLineInput[]; applyMilestone: number | null }
+export interface PaymentInput { mode: PaymentMode; amountPaise: number; reference: string | null }
+export interface SaveBillInput {
+  draft: BillDraft;
+  payments: PaymentInput[];
+  expectedTotalPaise: number;
+  approver: { userId: number; secret: string } | null;
+}
+export interface LineResult {
+  grossPaise: number; discountPaise: number; lineDiscountPaise: number; taxablePaise: number;
+  cgstPaise: number; sgstPaise: number; igstPaise: number; totalPaise: number;
+}
+export interface BillResult {
+  lines: LineResult[];
+  subtotalPaise: number; lineDiscountPaise: number; billDiscountPaise: number; discountPaise: number;
+  taxablePaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number; taxPaise: number;
+  roundoffPaise: number; totalPaise: number; discountBp: number;
+}
+export interface LoyaltyOffer { visit: number; label: string; amountPaise: number }
+export interface BillPreview {
+  lines: { itemId: number; name: string; variant: string | null; unitPricePaise: number; qty: number; gstRateBp: number }[];
+  calc: BillResult;
+  docType: "tax_invoice" | "bill_of_supply";
+  loyaltyOffer: LoyaltyOffer | null;
+  loyaltyAppliedPaise: number;
+  needsApproval: boolean;
+  discountCapBp: number | null;
+}
+export interface SavedBill { id: number; number: string; totalPaise: number }
+export interface CustomerInput {
+  phone: string; name: string;
+  dobDay: number | null; dobMonth: number | null; dobYear: number | null;
+  anniversaryDay: number | null; anniversaryMonth: number | null;
+  marketingConsent: boolean;
+}
+export interface CustomerSummary {
+  id: number; name: string; phone: string; marketingConsent: boolean;
+  pastVisits: number; visitNumber: number; visitedToday: boolean;
+  lastVisit: string | null; daysSinceLastVisit: number | null; usualGapDays: number | null;
+  totalSpendPaise: number | null; birthdayThisWeek: boolean; topTen: boolean;
+}
+export interface BillListItem {
+  id: number; number: string; docType: string; createdAt: number; time: string;
+  customerName: string | null; totalPaise: number; status: "final" | "cancelled"; userName: string;
+}
+export interface BillLineOut {
+  name: string; variant: string | null; hsnSac: string | null; unitPricePaise: number; qty: number;
+  grossPaise: number; discountPaise: number; taxablePaise: number; gstRateBp: number;
+  cgstPaise: number; sgstPaise: number; igstPaise: number; staffName: string | null;
+}
+export interface BillDetail {
+  id: number; number: string; docType: "tax_invoice" | "bill_of_supply" | "credit_note"; status: "final" | "cancelled";
+  createdAt: number; date: string; time: string; customerName: string | null; customerPhone: string | null; userName: string;
+  lines: BillLineOut[]; payments: { mode: PaymentMode; amountPaise: number }[];
+  subtotalPaise: number; discountPaise: number; loyaltyPaise: number; taxablePaise: number;
+  cgstPaise: number; sgstPaise: number; igstPaise: number; roundoffPaise: number; totalPaise: number;
+  pricesIncludeTax: boolean; cancelsNumber: string | null; cancelledByNumber: string | null; cancelReason: string | null;
+}
+export interface Receipt {
+  business: BusinessDetails; logo: string | null; footer: string; paperWidthMm: number; bill: BillDetail;
+}
+export interface UpiQr { link: string; size: number; modules: boolean[] }
+export interface ParkedBill { id: number; label: string; createdAt: number; draft: unknown }
+export interface Closing {
+  openingPaise: number; expectedPaise: number; countedPaise: number; differencePaise: number;
+  note: string; closedBy: string; closedAt: number;
+}
+export interface DayReport {
+  date: string; bills: number; billsWithoutCustomer: number; salesPaise: number; creditNotes: number;
+  refundsPaise: number; netSalesPaise: number; discountPaise: number; loyaltyPaise: number; loyaltyRewards: number;
+  overrides: number; taxPaise: number; byMode: { mode: PaymentMode; amountPaise: number }[];
+  cashInPaise: number; cashRefundsPaise: number;
+  staleParked: { id: number; label: string; createdAt: number }[];
+  loyaltyByStaff: { name: string; count: number; amountPaise: number }[];
+  numberingGaps: { series: string; fy: string; missing: number[] }[];
+  invoicesOk: boolean; closing: Closing | null;
+}
+export interface Reward { kind: "percent" | "flat" | "freeItem"; valueBp?: number; valuePaise?: number; maxPaise: number }
+export interface LoyaltySettings {
+  suggestionsEnabled: boolean;
+  milestones: { visit: number; reward: Reward }[];
+  everyN: { visit: number; reward: Reward } | null;
+  minVisitPaise: number;
+  showSpendToStaff: boolean;
 }
 
 export interface ApiError {
@@ -133,6 +228,30 @@ export const api = {
   catalogImportCsvFile: (defaultGstBp: number) => invoke<ImportPreview | null>("catalog_import_csv_file", { defaultGstBp }),
   catalogImport: (items: ItemInput[]) => invoke<number>("catalog_import", { items }),
   businessDetails: () => invoke<BusinessDetails | null>("business_details"),
+
+  customerLookup: (phone: string) => invoke<CustomerSummary | null>("customer_lookup", { phone }),
+  customerCreate: (customer: CustomerInput) => invoke<CustomerSummary>("customer_create", { customer }),
+  consentText: () => invoke<string>("consent_text"),
+  billPreview: (draft: BillDraft) => invoke<BillPreview>("bill_preview", { draft }),
+  billSave: (input: SaveBillInput) => invoke<SavedBill>("bill_save", { input }),
+  billsForDay: (date: string | null) => invoke<BillListItem[]>("bills_for_day", { date }),
+  billDetail: (id: number) => invoke<BillDetail>("bill_detail", { id }),
+  billCancel: (id: number, reason: string, refundMode: PaymentMode) => invoke<SavedBill>("bill_cancel", { id, reason, refundMode }),
+  billPark: (label: string, draft: unknown) => invoke<number>("bill_park", { label, draft }),
+  parkedList: () => invoke<ParkedBill[]>("parked_list"),
+  parkedTake: (id: number) => invoke<unknown>("parked_take", { id }),
+  dayReport: (date: string) => invoke<DayReport>("day_report", { date }),
+  dayClose: (date: string, openingPaise: number, countedPaise: number, note: string) =>
+    invoke<DayReport>("day_close", { date, openingPaise, countedPaise, note }),
+  billingSettingsGet: () => invoke<BillingSettings>("billing_settings_get"),
+  billingSettingsUpdate: (settings: BillingSettings) => invoke<BillingSettings>("billing_settings_update", { settings }),
+  loyaltySettingsGet: () => invoke<LoyaltySettings>("loyalty_settings_get"),
+  loyaltySettingsUpdate: (settings: LoyaltySettings) => invoke<LoyaltySettings>("loyalty_settings_update", { settings }),
+  topItems: () => invoke<number[]>("top_items"),
+  verifyInvoices: () => invoke<{ ok: boolean; checked: number; brokenAt: string | null }>("verify_invoices"),
+  staffForBilling: () => invoke<[number, string][]>("staff_for_billing"),
+  receipt: (id: number) => invoke<Receipt>("receipt", { id }),
+  upiQr: (amountPaise: number) => invoke<UpiQr | null>("upi_qr", { amountPaise }),
 };
 
 /** Field-level errors from an API error, keyed by field name. */
