@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-customer-set-consent"
+description = "Enables the customer_set_consent command without any pre-configured scope."
+commands.allow = ["customer_set_consent"]
+
+[[permission]]
+identifier = "deny-customer-set-consent"
+description = "Denies the customer_set_consent command without any pre-configured scope."
+commands.deny = ["customer_set_consent"]

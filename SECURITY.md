@@ -25,8 +25,8 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 2 | Invoice number gaps/reuse | ✅ One counter per series and financial year, advanced inside the saving transaction, so a crash rolls the number back too; numbers are unique per series/FY; gaps are detected and shown on Day end [`a_failed_save_leaves_no_gap_in_numbering`, `a_bill_is_numbered_totalled_and_sealed`] |
 | 3 | Backdating / clock tampering | ✅ The latest time ever seen is stored; if the clock is more than 5 minutes behind it, billing and cancelling stop with a plain message and the event is audited. Bill dates always come from the computer clock, never the UI [`billing_stops_if_the_clock_goes_back`] |
 | 4 | Discount abuse | ✅ No zero-price items unless the **owner** marks them free [`item_rules`, `manager_edits_catalog_but_cannot_make_free_items`]. Discount limits per role (staff 10%, manager 50% by default; owner sets them after re-entering the PIN). Above the limit an owner/manager PIN is required (lockout applies), the approver is stored on the bill and audited, and Day end counts PIN-approved discounts [`staff_discount_above_the_limit_needs_a_manager_pin`] |
-| 5 | Offer abuse | ⏳ Phase 4 |
-| 6 | Fake customers to farm offers | 🟡 One customer per mobile number (unique, Indian mobile format only); visits come only from saved bills, at most one per day, with an optional minimum bill; rewards given are listed per staff member on Day end. Offer-farming checks for win-back offers — Phase 4. |
+| 5 | Offer abuse | ✅ Offers are single-use, bound to one customer's number, dated, and only applied by the backend after checking all three; the claim is an atomic `UPDATE … WHERE redeemed_invoice_id IS NULL`. Cancelling the bill gives the offer back. One birthday/anniversary offer per customer per year (unique index), however often the date is edited [`winback_offer_is_single_use_and_customer_bound`, `birthday_offer_only_once_a_year_even_if_the_date_is_edited`] |
+| 6 | Fake customers to farm offers | ✅ One customer per mobile number (unique, Indian mobile format only); visits come only from saved bills (or gym check-ins), at most one per day, optional minimum bill; win-backs only go to customers who were regulars long enough to be overdue, at most 1 per 30 days and 2 per absence; rewards and offers used are listed per staff member at day end. |
 | 7 | Price changes to old bills | ✅ Every price and GST-rate change is audited [`price_changes_are_audited_with_old_and_new`]; items can't be deleted. Each bill line stores its own name, price, HSN/SAC and GST rate, so catalog edits never change old bills. |
 | 8 | Rounding and tax errors | ✅ Integer paise and basis points end to end; one documented rounding rule (half-up, per line, largest-remainder split of bill discounts, CGST = SGST ± 1 paisa); 3,000-case property test that totals always add up; DB `CHECK`s on every total [`billcalc::tests`] |
 | 9 | Parked bills hiding sales | ✅ Held bills are not sales and never get a number; any still open at day end are listed on the Day end report [`held_bills_and_day_close`] |
@@ -77,7 +77,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.6 Messaging
 | # | Item | Status |
 |---|---|---|
-| 37–42 | Consent, caps, template injection, wrong number, token theft, clinic health info, webhooks | ⏳ Phase 4. Clinic profile already flags `noHealthDetails` and has no win-back offer; CI blocks unofficial WhatsApp libraries. |
+| 37–42 | Consent, caps, template injection, wrong number, token theft, clinic health info, webhooks | ✅ **37:** consent + opt-out checked when planning, again before every send, and by SQL triggers that refuse to insert or mark sent any marketing message for a customer without consent; 1 win-back per 30 days, 2 per absence, quiet hours and a daily cap, all in Rust [`six_month_simulation`, `quiet_hours_and_daily_cap_are_enforced_in_the_backend`, `the_database_refuses_marketing_without_consent`]. **38:** named placeholders only, one-pass fill, values cleaned of new lines, links, control/bidi characters and WhatsApp formatting, length-capped [`values_cannot_inject_lines_links_formatting_or_placeholders`]. **39:** numbers are validated E.164; the queue shows name + number before opening WhatsApp; only `https://wa.me/<number>?text=…` links are ever opened (checked in the core and again in the shell; CI forbids opening links anywhere else) [`only_wa_me_links_to_valid_numbers`]. **40:** Cloud API token in Windows Credential Manager, checked with Meta before saving, shown only as last 4, never in the DB, logs or backups; HTTPS only to graph.facebook.com with certificate checks and no redirects [`cloud_api_mode`, `credential_manager_round_trip`]. **41:** clinic profile: no win-back, no offers on messages (refused by the backend), plain greeting templates only. **42:** no webhooks in v1 (would need a public server); opt-out is recorded by staff. |
 
 ### 9.6a Visit-count / loyalty
 | # | Item | Status |
@@ -87,7 +87,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 ### 9.7 Privacy & legal (India)
 | # | Item | Status |
 |---|---|---|
-| 43–47 | Consent records, minimisation, erasure, privacy notice, compliance notes | 🟡 Marketing consent is opt-in (unticked by default) and stores the exact wording version, time and staff member (DB `CHECK`). Only mobile and name are required. Erasure, privacy notice — Phases 4–6. |
+| 43–47 | Consent records, minimisation, erasure, privacy notice, compliance notes | ✅ **43:** consent is opt-in and every change is an immutable consent record (wording version, time, staff member, source), shown on the profile. **44:** only mobile and name are required. **45:** owner-only, PIN-confirmed "Erase customer" removes name, number, dates, notes and message text; bill amounts stay; logged [`erase_customer_keeps_tax_records_but_no_personal_data`]. The tax-record retention period setting arrives with backups (Phase 6). **46:** `docs/privacy-notice.md`. **47:** `docs/compliance.md` (makes no claim of compliance). |
 
 ### 9.7a GST
 | # | Item | Status |
@@ -101,7 +101,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | 49 | Compromised dependency or CI | 🟡 Lockfiles committed and `--locked`/`npm ci` used; `cargo audit` + `npm audit --audit-level=high` in CI; CodeQL (JS/TS, Rust, Actions); every Action pinned to a full commit SHA; `permissions: contents: read` by default; `persist-credentials: false`; release publishing only in the `release` environment on `v*` tags; SBOM + SHA-256 checksums per release; Dependabot. **Remaining:** code signing and updater signing secrets — Phase 6. |
 | 50 | Secrets committed | ✅ gitleaks in CI (full history) and as an optional pre-commit hook; `.gitignore` covers `.env`, keys, DBs, backups; `.env.example` has placeholders only |
 
-## Additional loopholes found in review (Phases 1–3)
+## Additional loopholes found in review (Phases 1–4)
 
 | ID | Loophole | Fix |
 |---|---|---|
@@ -143,6 +143,13 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
 | A36 | Payment link injection through the business name or UPI ID | UPI ID validated at setup; every link parameter is percent-encoded; amount is integer paise from Rust [`upi_link_is_encoded_and_exact`] |
 | A37 | Closing a future day, or closing a day twice to change the cash count | Refused; closings are immutable (SQL triggers) [`held_bills_and_day_close`] |
 | A38 | Very long payment references, reasons or held-bill data filling the disk | Length caps in the shell, in Rust and as DB `CHECK`s (reference 40, reason 200, held bill 200 KB) |
+| A39 | Planning the same message twice (app opened many times a day) | The planner is idempotent: unique indexes (one greeting per customer per day, one report per day), one open absence per customer, and win-back checks against everything sent, waiting or failed in the last 30 days [`assisted_send_flow_and_rules`] |
+| A40 | A message marked "sent" without anyone opening WhatsApp | It must be opened first; sent messages can't be edited or deleted (trigger), except that erasing the customer blanks their text |
+| A41 | A crash during an automatic send causing a double message | The message is claimed ("opened") before the HTTPS call; an unfinished claim older than 10 minutes becomes "failed — check WhatsApp", never retried blindly |
+| A42 | Meta error text (attacker-influenced) shown in the app or stored | Only the numeric error code is kept; the message shown is Revisit's own [`meta_errors_are_classified_without_echoing_their_text`] |
+| A43 | A failed "not on WhatsApp" number being retried every day | Any win-back that failed or was skipped counts towards the 30-day limit |
+| A44 | Upgrading the database: the customers table rebuild breaking links from bills | Runs with SQLite's documented foreign-keys-off procedure and `PRAGMA foreign_key_check` before commit [`upgrading_from_phase_3_keeps_customers_and_their_links`] |
+| A45 | Staff seeing customers' total spend in the new Customers screen | Same owner setting as the counter banner; hidden for staff by default if the owner chooses |
 
 ## Known limitations
 
@@ -153,6 +160,7 @@ Tests: `crates/revisit-core/src/tests/mod.rs` (Rust core), `apps/desktop/src-tau
   detectable against an external copy. Use a separate Windows account for
   staff where possible.
 - **Bill hash chain is unkeyed** (same limit as the audit log): someone with the DB key could rewrite bills and recompute every hash. The external copy of the chain head (Phase 4/6) covers both.
+- **Opt-out by replying STOP** is not read automatically (no webhooks in v1). Staff record the opt-out in one click; the app says so in the WhatsApp settings.
 - **Unsigned installers** until Phase 6 (see README checksum instructions).
 - **Lock on Windows lock/sleep** not yet wired (Phase 5); idle auto-lock works.
 - `cargo audit` (2026-12-09): 0 vulnerabilities. 11 warnings, all transitive through Tauri: unmaintained crates (chrono, proc-macro-error, unic-*, zbus/zvariant) and one unsound API in `glib`, which is only used by the Linux webview backend and is not in Windows builds. Re-checked by Dependabot and CI.

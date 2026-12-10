@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-customer-erase"
+description = "Enables the customer_erase command without any pre-configured scope."
+commands.allow = ["customer_erase"]
+
+[[permission]]
+identifier = "deny-customer-erase"
+description = "Denies the customer_erase command without any pre-configured scope."
+commands.deny = ["customer_erase"]

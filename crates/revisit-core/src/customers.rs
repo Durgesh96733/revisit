@@ -148,7 +148,17 @@ pub fn create(conn: &Connection, c: &CustomerInput, user_id: i64) -> AppResult<i
         ],
     );
     match r {
-        Ok(_) => Ok(conn.last_insert_rowid()),
+        Ok(_) => {
+            let id = conn.last_insert_rowid();
+            if c.marketing_consent {
+                conn.execute(
+                    "INSERT INTO consent_events (customer_id, consent, text_version, source, user_id, at)
+                     VALUES (?1, 1, ?2, 'counter', ?3, ?4)",
+                    params![id, CONSENT_VERSION, user_id, now],
+                )?;
+            }
+            Ok(id)
+        }
         Err(rusqlite::Error::SqliteFailure(e, _))
             if e.code == rusqlite::ErrorCode::ConstraintViolation =>
         {

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Phase 4 — Retention engine + messaging
+- Customer status from their own visit pattern: new, active, at risk, overdue, lapsed; settings per business.
+- Messages to send today: win-back nudges with a single-use offer, birthday and anniversary wishes (Feb 29 handled), the weekly summary to the owner.
+- Assisted send (free): opens WhatsApp with the message ready, then asks whether it was sent.
+- Automatic send through the WhatsApp Business Platform (Cloud API) with approved templates; token kept in Windows Credential Manager; retries, back-off and clear errors; monthly count.
+- Anti-spam rules in the core and the database: consent only, opt-out, 1 win-back per 30 days, 2 per absence, quiet hours, daily cap.
+- Offers apply at the counter automatically for that customer only; used once; given back if the bill is cancelled.
+- "Customers you're about to lose": at-risk regulars by value, win-backs sent, who came back, revenue recovered, birthdays this week, one-tap WhatsApp chat.
+- Customers screen: filters, search, profile with visits, offers, messages and consent record; edit details; one-click opt-out; owner-only erase.
+- Gym: check in members by phone number.
+- Docs: WhatsApp template guide, compliance notes, printable privacy notice.
+
 ### Phase 3 — Billing
 - Billing screen opens after sign-in: tap or type to add items, sizes, quantity buttons, per-line discount, "served by" for salons.
 - Customer by mobile number: shows the visit number, last visit, usual gap and birthday week; quick add with opt-in WhatsApp consent.

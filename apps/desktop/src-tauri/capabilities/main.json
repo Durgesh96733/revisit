@@ -63,6 +63,24 @@
     "allow-verify-invoices",
     "allow-staff-for-billing",
     "allow-receipt",
-    "allow-upi-qr"
+    "allow-upi-qr",
+    "allow-messages-queue",
+    "allow-message-open",
+    "allow-message-mark",
+    "allow-messages-send-due",
+    "allow-weekly-report",
+    "allow-open-chat",
+    "allow-retention-settings-get",
+    "allow-retention-settings-update",
+    "allow-messaging-settings-get",
+    "allow-messaging-settings-update",
+    "allow-cloud-connect",
+    "allow-cloud-disconnect",
+    "allow-customers-list",
+    "allow-customer-profile",
+    "allow-customer-update",
+    "allow-customer-set-consent",
+    "allow-customer-erase",
+    "allow-customer-checkin"
   ]
 }

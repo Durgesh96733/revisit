@@ -2,6 +2,7 @@
 //! audit) lives in `revisit_core::Core`. Commands that hash PINs run on a
 //! blocking thread so the window never freezes.
 
+mod cloud;
 mod files;
 mod keys;
 
@@ -12,8 +13,14 @@ use revisit_core::billing::{
     ParkedBill, SaveBillInput, SavedBill,
 };
 use revisit_core::catalog::{ImportPreview, Item, ItemInput, MAX_IMPORT_BYTES};
+use revisit_core::crm::{CustomerEdit, CustomerFilter, CustomerProfile, CustomerRow};
 use revisit_core::customers::{CustomerInput, CustomerSummary};
+use revisit_core::messaging::CloudTransport;
 use revisit_core::receipt::{Receipt, UpiQr};
+use revisit_core::retention::{
+    CloudConfig, CloudSendSummary, CloudSetup, QueueView, RetentionSettings, SecretStore,
+    WeeklyReport,
+};
 use revisit_core::setup::{
     BillingSettings, BusinessDetails, MessagingSettings, PaymentMode, SetupDraft,
 };
@@ -42,6 +49,19 @@ fn cap(s: &str, max: usize) -> AppResult<()> {
     } else {
         Ok(())
     }
+}
+
+/// WhatsApp Cloud API plumbing (token store and HTTPS transport).
+struct Messaging {
+    secrets: Arc<dyn SecretStore>,
+    transport: Arc<dyn CloudTransport>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MessagingInfo {
+    settings: MessagingSettings,
+    cloud: Option<CloudConfig>,
 }
 
 struct AppCore {
@@ -583,6 +603,136 @@ fn receipt(state: tauri::State<'_, AppCore>, id: i64) -> AppResult<Receipt> {
     state.get()?.receipt(id)
 }
 
+// ---------------------------------------------------------------- Phase 4: retention + messaging
+
+#[tauri::command]
+fn messages_queue(state: tauri::State<'_, AppCore>) -> AppResult<QueueView> {
+    state.get()?.messages_queue()
+}
+
+#[tauri::command]
+fn message_open(state: tauri::State<'_, AppCore>, id: i64) -> AppResult<()> {
+    let link = state.get()?.message_open(id)?;
+    cloud::open_wa(&link).map_err(AppError::Validation)
+}
+
+#[tauri::command]
+fn message_mark(state: tauri::State<'_, AppCore>, id: i64, sent: bool) -> AppResult<()> {
+    state.get()?.message_mark(id, sent)
+}
+
+#[tauri::command]
+async fn messages_send_due(
+    state: tauri::State<'_, AppCore>,
+    msg: tauri::State<'_, Messaging>,
+) -> AppResult<CloudSendSummary> {
+    let secrets = msg.secrets.clone();
+    let transport = msg.transport.clone();
+    blocking(&state, move |c| {
+        c.messages_send_due(transport.as_ref(), secrets.as_ref())
+    })
+    .await
+}
+
+#[tauri::command]
+fn weekly_report(state: tauri::State<'_, AppCore>) -> AppResult<WeeklyReport> {
+    state.get()?.weekly_report()
+}
+
+#[tauri::command]
+fn open_chat(state: tauri::State<'_, AppCore>, customer_id: i64) -> AppResult<()> {
+    let link = state.get()?.customer_chat_link(customer_id)?;
+    cloud::open_wa(&link).map_err(AppError::Validation)
+}
+
+#[tauri::command]
+fn retention_settings_get(state: tauri::State<'_, AppCore>) -> AppResult<RetentionSettings> {
+    state.get()?.retention_settings_get()
+}
+
+#[tauri::command]
+fn retention_settings_update(
+    state: tauri::State<'_, AppCore>,
+    settings: RetentionSettings,
+) -> AppResult<RetentionSettings> {
+    state.get()?.retention_settings_update(settings)
+}
+
+#[tauri::command]
+fn messaging_settings_get(state: tauri::State<'_, AppCore>) -> AppResult<MessagingInfo> {
+    let (settings, cloud) = state.get()?.messaging_settings_get()?;
+    Ok(MessagingInfo { settings, cloud })
+}
+
+#[tauri::command]
+fn messaging_settings_update(
+    state: tauri::State<'_, AppCore>,
+    settings: MessagingSettings,
+) -> AppResult<MessagingSettings> {
+    state.get()?.messaging_settings_update(settings)
+}
+
+#[tauri::command]
+async fn cloud_connect(
+    state: tauri::State<'_, AppCore>,
+    msg: tauri::State<'_, Messaging>,
+    setup: CloudSetup,
+) -> AppResult<CloudConfig> {
+    cap(&setup.token, 2048)?;
+    let secrets = msg.secrets.clone();
+    let transport = msg.transport.clone();
+    blocking(&state, move |c| {
+        c.cloud_connect(setup, transport.as_ref(), secrets.as_ref())
+    })
+    .await
+}
+
+#[tauri::command]
+fn cloud_disconnect(
+    state: tauri::State<'_, AppCore>,
+    msg: tauri::State<'_, Messaging>,
+) -> AppResult<()> {
+    state.get()?.cloud_disconnect(msg.secrets.as_ref())
+}
+
+#[tauri::command]
+fn customers_list(
+    state: tauri::State<'_, AppCore>,
+    filter: CustomerFilter,
+    query: String,
+) -> AppResult<Vec<CustomerRow>> {
+    cap(&query, 80)?;
+    state.get()?.customers_list(filter, &query)
+}
+
+#[tauri::command]
+fn customer_profile(state: tauri::State<'_, AppCore>, id: i64) -> AppResult<CustomerProfile> {
+    state.get()?.customer_profile(id)
+}
+
+#[tauri::command]
+fn customer_update(state: tauri::State<'_, AppCore>, id: i64, edit: CustomerEdit) -> AppResult<()> {
+    cap(&edit.name, MAX_NAME)?;
+    cap(&edit.notes, 2000)?;
+    state.get()?.customer_update(id, edit)
+}
+
+#[tauri::command]
+fn customer_set_consent(state: tauri::State<'_, AppCore>, id: i64, consent: bool) -> AppResult<()> {
+    state.get()?.customer_set_consent(id, consent)
+}
+
+#[tauri::command]
+fn customer_erase(state: tauri::State<'_, AppCore>, id: i64) -> AppResult<()> {
+    state.get()?.customer_erase(id)
+}
+
+#[tauri::command]
+fn customer_checkin(state: tauri::State<'_, AppCore>, phone: String) -> AppResult<CustomerSummary> {
+    cap(&phone, 40)?;
+    state.get()?.customer_checkin(&phone)
+}
+
 // ---------------------------------------------------------------- navigation guard
 
 /// The webview may only ever show the bundled app. External links (WhatsApp,
@@ -640,6 +790,10 @@ pub fn run() {
         .setup(|app| {
             let state = open_core(app);
             app.manage(state);
+            app.manage(Messaging {
+                secrets: Arc::from(cloud::secret_store(&app.config().identifier)),
+                transport: Arc::new(cloud::GraphTransport::new()),
+            });
             if let Some(w) = app.get_webview_window("main") {
                 let profile: serde_json::Value = serde_json::from_str(PROFILE_JSON)?;
                 if let Some(name) = profile["productName"].as_str() {
@@ -706,6 +860,24 @@ pub fn run() {
             staff_for_billing,
             receipt,
             upi_qr,
+            messages_queue,
+            message_open,
+            message_mark,
+            messages_send_due,
+            weekly_report,
+            open_chat,
+            retention_settings_get,
+            retention_settings_update,
+            messaging_settings_get,
+            messaging_settings_update,
+            cloud_connect,
+            cloud_disconnect,
+            customers_list,
+            customer_profile,
+            customer_update,
+            customer_set_consent,
+            customer_erase,
+            customer_checkin,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Revisit");

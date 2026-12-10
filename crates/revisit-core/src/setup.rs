@@ -331,11 +331,11 @@ pub fn validate_messaging(m: &MessagingSettings) -> Result<MessagingSettings, Ve
     let mut errs = Vec::new();
     let mut out = m.clone();
     if m.mode == MessagingMode::Automatic {
-        // The WhatsApp Cloud API connection (with a test call) arrives with
-        // the messaging module; until then only assisted sending is offered.
+        // Automatic sending needs a tested Cloud API connection, which is
+        // made in Settings after setup (see Core::cloud_connect).
         errs.push(fe(
             "mode",
-            "Automatic sending isn't available yet. Choose \"Assisted send\" for now.",
+            "Start with \"Assisted send\". You can connect automatic sending later in Settings → WhatsApp.",
         ));
     }
     out.owner_whatsapp = match m.owner_whatsapp.as_deref().map(str::trim) {

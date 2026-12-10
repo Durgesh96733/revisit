@@ -193,6 +193,19 @@ pub struct BillDraft {
     /// Apply the loyalty reward the counter suggested (visit number).
     #[serde(default)]
     pub apply_milestone: Option<i64>,
+    /// Apply one of this customer's open offers (win-back, birthday…).
+    #[serde(default)]
+    pub offer_code: Option<String>,
+}
+
+/// An open, customer-bound offer the cashier can apply.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferChoice {
+    pub code: String,
+    pub label: String,
+    pub valid_to: String,
+    pub amount_paise: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -250,6 +263,8 @@ pub struct BillPreview {
     /// The loyalty reward this customer can get today (if any, not yet used).
     pub loyalty_offer: Option<LoyaltyOffer>,
     pub loyalty_applied_paise: i64,
+    pub offers_available: Vec<OfferChoice>,
+    pub offer_applied_paise: i64,
     /// Discount above the signed-in user's limit: needs an owner/manager PIN.
     pub needs_approval: bool,
     pub discount_cap_bp: Option<i64>,
@@ -336,6 +351,9 @@ struct Resolved {
     prices_include_tax: bool,
     offer: Option<LoyaltyOffer>,
     applied: Option<LoyaltyOffer>,
+    offers: Vec<OfferChoice>,
+    /// (offer id, amount) of the offer applied.
+    applied_offer: Option<(i64, i64)>,
     settings: BillingSettings,
     /// Discount the cashier chose (loyalty rewards excluded: they are earned,
     /// not given, so they never need a manager PIN).
@@ -468,14 +486,62 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
             }
         },
     };
+    // Customer-bound offers (single use, within their dates).
+    let eligible = base.subtotal_paise - base.line_discount_paise;
+    let loyalty_paise = applied.as_ref().map_or(0, |a| a.amount_paise);
+    let mut offers = Vec::new();
+    let mut offer_ids = Vec::new();
+    if let Some(cid) = draft.customer_id {
+        let mut st = conn.prepare(
+            "SELECT id, code, label, valid_to, reward_json FROM offers
+             WHERE customer_id = ?1 AND redeemed_invoice_id IS NULL AND voided_at IS NULL
+               AND valid_from <= ?2 AND valid_to >= ?2 ORDER BY valid_to, id",
+        )?;
+        let rows = st.query_map(params![cid, today], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, code, label, valid_to, rj) = row?;
+            let Ok(reward) = serde_json::from_str::<Reward>(&rj) else {
+                continue;
+            };
+            let amount = reward_amount(&reward, (eligible - loyalty_paise).max(0));
+            offers.push(OfferChoice {
+                code,
+                label,
+                valid_to,
+                amount_paise: amount,
+            });
+            offer_ids.push(id);
+        }
+    }
+    let applied_offer = match draft.offer_code.as_deref().map(|c| c.trim().to_uppercase()) {
+        None => None,
+        Some(code) => match offers.iter().position(|o| o.code == code) {
+            Some(i) => Some((offer_ids[i], offers[i].amount_paise)),
+            None => {
+                return Err(AppError::validation(
+                    "That offer isn't valid for this customer today (used, expired, or for someone else).",
+                ));
+            }
+        },
+    };
     let manual_discount_bp = base.discount_bp;
-    let calc = match &applied {
-        None => base,
-        Some(a) => billcalc::compute(&CalcInput {
-            bill_discount_paise: a.amount_paise,
+    let bill_discount = loyalty_paise + applied_offer.map_or(0, |o| o.1);
+    let calc = if bill_discount == 0 {
+        base
+    } else {
+        billcalc::compute(&CalcInput {
+            bill_discount_paise: bill_discount.min(eligible),
             ..base_input
         })
-        .map_err(AppError::Validation)?,
+        .map_err(AppError::Validation)?
     };
     Ok(Resolved {
         lines,
@@ -486,6 +552,8 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
         prices_include_tax: settings.prices_include_tax,
         offer,
         applied,
+        offers,
+        applied_offer,
         settings,
         manual_discount_bp,
     })
@@ -744,6 +812,9 @@ pub struct BillDetail {
     pub cancels_number: Option<String>,
     pub cancelled_by_number: Option<String>,
     pub cancel_reason: Option<String>,
+    /// Offer used on this bill (part of the discount).
+    pub offer_label: Option<String>,
+    pub offer_paise: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -894,6 +965,8 @@ impl Core {
             needs_approval: cap.is_some_and(|c| r.manual_discount_bp > c),
             discount_cap_bp: cap,
             loyalty_applied_paise: r.applied.as_ref().map_or(0, |a| a.amount_paise),
+            offer_applied_paise: r.applied_offer.map_or(0, |o| o.1),
+            offers_available: r.offers,
             loyalty_offer: r.offer,
             lines: r.lines,
             calc: r.calc,
@@ -1032,6 +1105,17 @@ impl Core {
             params![prev, hash, id, format!("pending-{number}")],
         )?;
 
+        if let Some((offer_id, amount)) = r.applied_offer {
+            // Single use: only an open offer can be claimed, even in a race.
+            let claimed = tx.execute(
+                "UPDATE offers SET redeemed_invoice_id = ?2, redeemed_paise = ?3, redeemed_at = ?4
+                 WHERE id = ?1 AND redeemed_invoice_id IS NULL AND voided_at IS NULL",
+                params![offer_id, id, amount, now],
+            )?;
+            if claimed != 1 {
+                return Err(AppError::validation("This offer has already been used."));
+            }
+        }
         if let Some(cid) = input.draft.customer_id {
             refresh_visit(&tx, cid, &today, loyalty.min_visit_paise)?;
             if let Some(a) = &r.applied {
@@ -1213,8 +1297,14 @@ impl Core {
             "UPDATE invoices SET status = 'cancelled' WHERE id = ?1",
             [id],
         )?;
-        let reopened = tx.execute(
+        let mut reopened = tx.execute(
             "UPDATE loyalty_redemptions SET voided = 1 WHERE invoice_id = ?1 AND voided = 0",
+            [id],
+        )?;
+        // An offer used on a cancelled bill can be used again (while valid).
+        reopened += tx.execute(
+            "UPDATE offers SET redeemed_invoice_id = NULL, redeemed_paise = NULL, redeemed_at = NULL
+             WHERE redeemed_invoice_id = ?1",
             [id],
         )?;
         if let Some(cid) = customer_id {
@@ -1455,7 +1545,9 @@ pub(crate) fn load_detail(conn: &Connection, id: i64) -> AppResult<Option<BillDe
                     i.igst_paise, i.roundoff_paise, i.total_paise, i.prices_include_tax,
                     (SELECT number FROM invoices o WHERE o.id = i.cancels_invoice_id),
                     (SELECT number FROM invoices cn WHERE cn.cancels_invoice_id = i.id),
-                    i.cancel_reason
+                    i.cancel_reason,
+                    (SELECT label || ' (' || code || ')' FROM offers WHERE redeemed_invoice_id = i.id),
+                    COALESCE((SELECT redeemed_paise FROM offers WHERE redeemed_invoice_id = i.id), 0)
              FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id JOIN users u ON u.id = i.user_id
              WHERE i.id = ?1",
             [id],
@@ -1487,6 +1579,8 @@ pub(crate) fn load_detail(conn: &Connection, id: i64) -> AppResult<Option<BillDe
                     cancels_number: r.get(18)?,
                     cancelled_by_number: r.get(19)?,
                     cancel_reason: r.get(20)?,
+                    offer_label: r.get(21)?,
+                    offer_paise: r.get(22)?,
                 })
             },
         )

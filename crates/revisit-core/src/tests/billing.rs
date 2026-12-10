@@ -32,6 +32,7 @@ fn draft(core: &Core, customer: Option<i64>) -> BillDraft {
             line(item_id(core, "Beard Trim"), 2),
         ],
         apply_milestone: None,
+        offer_code: None,
     }
 }
 
@@ -448,6 +449,7 @@ fn inactive_items_and_unknown_staff_are_refused() {
         customer_id: None,
         lines: vec![line(item_id(&core, "Haircut - Men"), 1)],
         apply_milestone: None,
+        offer_code: None,
     };
     d.lines[0].staff_id = Some(999);
     assert!(matches!(

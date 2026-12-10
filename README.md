@@ -54,6 +54,11 @@ it matches the published checksum:
   new computer. There is **no master password and no backdoor**. Print it and
   keep it somewhere safe.
 
+## WhatsApp messages and privacy
+
+- [WhatsApp message templates](docs/whatsapp-templates.md): assisted vs automatic sending, and suggested templates to submit to Meta.
+- [Compliance notes](docs/compliance.md) and a [printable privacy notice](docs/privacy-notice.md) for your counter.
+
 ## For developers
 
 ### Repository layout
@@ -64,7 +69,7 @@ crates/revisit-core     Rust backend core: encrypted DB, auth, roles, audit log 
 packages/core           Shared TypeScript domain logic (profiles now; pricing, tax, retention later)
 profiles/*.json         Per-business config: labels, defaults, catalog templates, modules
 scripts/                CI checks (security config, CSP browser test, profiles)
-docs/                   Download page (docs/index.html, served by GitHub Pages); user guides (Phase 6)
+docs/                   Download page (docs/index.html, served by GitHub Pages), WhatsApp/compliance docs; user guides (Phase 6)
 .github/workflows       CI, CodeQL, secret scanning, release
 ```
 

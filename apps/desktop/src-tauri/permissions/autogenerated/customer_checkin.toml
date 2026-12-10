@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-customer-checkin"
+description = "Enables the customer_checkin command without any pre-configured scope."
+commands.allow = ["customer_checkin"]
+
+[[permission]]
+identifier = "deny-customer-checkin"
+description = "Denies the customer_checkin command without any pre-configured scope."
+commands.deny = ["customer_checkin"]

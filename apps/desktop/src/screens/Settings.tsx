@@ -1,55 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { formatPaise, paiseToInput, parseRupees } from "@revisit/core";
-import { api, errorMessage, isApiError, type AuditReport, type BillingSettings, type LoyaltySettings, type PaymentMode, type Role, type UserSummary } from "../api";
+import { api, errorMessage, type AuditReport, type BillingSettings, type CloudConfig, type CloudSetup, type LoyaltySettings, type MessagingSettings, type OfferTemplate, type PaymentMode, type RetentionSettings, type Role, type UserSummary } from "../api";
 import { t } from "../i18n";
-
-/** Runs `action`; if the backend says a fresh PIN is needed, asks for it and retries once. */
-function useReauth() {
-  const [pending, setPending] = useState<null | (() => Promise<void>)>(null);
-  const [pin, setPin] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  const guard = useCallback(async (action: () => Promise<void>) => {
-    try {
-      await action();
-    } catch (e) {
-      if (isApiError(e) && e.code === "reauth_required") setPending(() => action);
-      else throw e;
-    }
-  }, []);
-
-  const dialog = pending && (
-    <div className="fixed inset-0 z-10 grid place-items-center bg-black/40" role="dialog" aria-modal="true">
-      <form
-        className="card w-96 space-y-3"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api.reauth(pin);
-            setPin("");
-            const a = pending;
-            setPending(null);
-            setError(null);
-            await a();
-          } catch (err) {
-            setPin("");
-            setError(errorMessage(err));
-          }
-        }}
-      >
-        <h2 className="text-lg font-semibold">{t("reauth.title")}</h2>
-        <p>{t("reauth.intro")}</p>
-        <input className="input" type="password" value={pin} maxLength={128} onChange={(e) => setPin(e.target.value)} autoFocus />
-        {error && <p className="err" role="alert">{error}</p>}
-        <div className="flex gap-2">
-          <button type="button" className="btn-ghost" onClick={() => { setPending(null); setPin(""); setError(null); }}>{t("common.cancel")}</button>
-          <button className="btn-primary flex-1">{t("reauth.ok")}</button>
-        </div>
-      </form>
-    </div>
-  );
-  return { guard, dialog };
-}
+import { useReauth } from "../components/Reauth";
 
 export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged: () => void }) {
   const { guard, dialog } = useReauth();
@@ -70,11 +23,18 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
   };
   const [billing, setBilling] = useState<BillingSettings | null>(null);
   const [loyalty, setLoyalty] = useState<LoyaltySettings | null>(null);
+  const [retention, setRetention] = useState<RetentionSettings | null>(null);
+  const [messaging, setMessaging] = useState<MessagingSettings | null>(null);
+  const [cloud, setCloud] = useState<CloudConfig | null>(null);
   const load = () =>
     run(async () => {
       setUsers(await api.listUsers());
       setBilling(await api.billingSettingsGet());
       setLoyalty(await api.loyaltySettingsGet());
+      setRetention(await api.retentionSettingsGet());
+      const m = await api.messagingSettingsGet();
+      setMessaging(m.settings);
+      setCloud(m.cloud);
     });
   useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -135,6 +95,21 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
         <LoyaltySection
           value={loyalty}
           onSave={(l) => run(async () => { setLoyalty(await api.loyaltySettingsUpdate(l)); setNote(t("settings.loyaltySaved")); })}
+        />
+      )}
+      {retention && (
+        <RetentionSection
+          value={retention}
+          onSave={(r) => run(async () => { setRetention(await api.retentionSettingsUpdate(r)); setNote(t("settings.retentionSaved")); })}
+        />
+      )}
+      {messaging && (
+        <WhatsAppSection
+          value={messaging}
+          cloud={cloud}
+          onSave={(m) => run(async () => { setMessaging(await api.messagingSettingsUpdate(m)); setNote(t("settings.waSaved")); })}
+          onConnect={(c) => run(async () => { setCloud(await api.cloudConnect(c)); setNote(t("settings.cloudConnected")); })}
+          onDisconnect={() => run(async () => { await api.cloudDisconnect(); setCloud(null); const m = await api.messagingSettingsGet(); setMessaging(m.settings); })}
         />
       )}
 
@@ -275,5 +250,149 @@ function LoyaltySection({ value, onSave }: { value: LoyaltySettings; onSave: (l:
       {err && <p className="err">{err}</p>}
       <button className="btn-primary">{t("security.save")}</button>
     </form>
+  );
+}
+
+const toTime = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+const fromTime = (v: string) => {
+  const m = /^(\d{2}):(\d{2})$/.exec(v);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
+};
+
+function OfferEditor({ value, onChange, allowNone }: { value: OfferTemplate | null; onChange: (o: OfferTemplate | null) => void; allowNone: boolean }) {
+  if (!value) {
+    return allowNone ? (
+      <button type="button" className="text-accent underline" onClick={() => onChange({ label: "10% off your next visit", reward: { kind: "percent", valueBp: 1000, maxPaise: 10000 }, validityDays: 14 })}>
+        {t("settings.addOffer")}
+      </button>
+    ) : null;
+  }
+  const r = value.reward;
+  return (
+    <div className="grid gap-2 rounded-lg border border-slate-200 p-2 sm:grid-cols-2 dark:border-slate-700">
+      <label className="block text-sm sm:col-span-2">{t("settings.offerText")}<input className="input" maxLength={80} value={value.label} onChange={(e) => onChange({ ...value, label: e.target.value })} /></label>
+      <label className="block text-sm">{t("settings.offerKind")}
+        <select className="input" value={r.kind} onChange={(e) => onChange({ ...value, reward: { ...r, kind: e.target.value as "percent" | "flat" | "freeItem" } })}>
+          <option value="percent">{t("settings.kindPercent")}</option>
+          <option value="flat">{t("settings.kindFlat")}</option>
+          <option value="freeItem">{t("settings.kindFree")}</option>
+        </select>
+      </label>
+      {r.kind === "percent" && <label className="block text-sm">{t("settings.percentOff")}<input className="input" inputMode="decimal" defaultValue={String((r.valueBp ?? 0) / 100)} onChange={(e) => onChange({ ...value, reward: { ...r, valueBp: Math.round(Number(e.target.value) * 100) || 0 } })} /></label>}
+      {r.kind === "flat" && <label className="block text-sm">{t("settings.flatOff")}<input className="input" inputMode="decimal" defaultValue={paiseToInput(r.valuePaise ?? 0)} onChange={(e) => onChange({ ...value, reward: { ...r, valuePaise: parseRupees(e.target.value) ?? 0 } })} /></label>}
+      <label className="block text-sm">{t("settings.maxOff")}<input className="input" inputMode="decimal" defaultValue={paiseToInput(r.maxPaise)} onChange={(e) => onChange({ ...value, reward: { ...r, maxPaise: parseRupees(e.target.value) ?? 0 } })} /></label>
+      <label className="block text-sm">{t("settings.validDays")}<input className="input" type="number" min={1} max={90} value={value.validityDays} onChange={(e) => onChange({ ...value, validityDays: Number(e.target.value) })} /></label>
+      {allowNone && <button type="button" className="text-sm text-red-700 underline sm:col-span-2" onClick={() => onChange(null)}>{t("settings.removeOffer")}</button>}
+    </div>
+  );
+}
+
+function RetentionSection({ value, onSave }: { value: RetentionSettings; onSave: (r: RetentionSettings) => void }) {
+  const [r, setR] = useState(value);
+  const n = (k: keyof RetentionSettings, label: string, min: number, max: number) => (
+    <label className="block text-sm">{label}
+      <input className="input" type="number" min={min} max={max} value={(r[k] as number | null) ?? ""} onChange={(e) => setR({ ...r, [k]: e.target.value === "" ? null : Number(e.target.value) })} />
+    </label>
+  );
+  return (
+    <form className="card space-y-3" onSubmit={(e) => { e.preventDefault(); onSave(r); }}>
+      <h2 className="text-xl font-semibold">{t("settings.retentionTitle")}</h2>
+      <p className="text-sm text-slate-500">{t("settings.retentionIntro")}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {n("regularMinVisits", t("settings.regularVisits"), 2, 50)}
+        {n("regularWindowDays", t("settings.regularWindow"), 7, 730)}
+        {r.overdueDays !== null && n("overdueDays", t("settings.overdueDays"), 3, 365)}
+        {n("minGapFloorDays", t("settings.minGap"), 1, 90)}
+        {n("dailyCap", t("settings.dailyCap"), 1, 250)}
+        {n("nudgeGapDays", t("settings.nudgeGap"), 7, 180)}
+      </div>
+      {r.overdueDays !== null && (
+        <>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={r.winbackEnabled} onChange={(e) => setR({ ...r, winbackEnabled: e.target.checked })} />{t("settings.winbackOn")}</label>
+          <label className="block text-sm">{t("settings.winbackMsg")}<textarea className="input" rows={3} maxLength={600} value={r.winbackTemplate} onChange={(e) => setR({ ...r, winbackTemplate: e.target.value })} /></label>
+          <OfferEditor value={r.winbackOffer} onChange={(o) => setR({ ...r, winbackOffer: o })} allowNone />
+        </>
+      )}
+      {(["birthday", "anniversary"] as const).map((k) => (
+        <div key={k} className="space-y-2">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={r[k].enabled} onChange={(e) => setR({ ...r, [k]: { ...r[k], enabled: e.target.checked } })} />{t(`settings.${k}On`)}</label>
+          {r[k].enabled && (
+            <>
+              <textarea className="input" rows={2} maxLength={600} aria-label={t(`settings.${k}On`)} value={r[k].template} onChange={(e) => setR({ ...r, [k]: { ...r[k], template: e.target.value } })} />
+              <OfferEditor value={r[k].offer} onChange={(o) => setR({ ...r, [k]: { ...r[k], offer: o } })} allowNone={r.overdueDays !== null} />
+            </>
+          )}
+        </div>
+      ))}
+      <p className="text-xs text-slate-500">{t("settings.placeholders")}</p>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={r.reportToOwner} onChange={(e) => setR({ ...r, reportToOwner: e.target.checked })} />{t("settings.reportToOwner")}</label>
+      <button className="btn-primary">{t("security.save")}</button>
+    </form>
+  );
+}
+
+function WhatsAppSection({ value, cloud, onSave, onConnect, onDisconnect }: {
+  value: MessagingSettings; cloud: CloudConfig | null;
+  onSave: (m: MessagingSettings) => void; onConnect: (c: CloudSetup) => void; onDisconnect: () => void;
+}) {
+  const [m, setM] = useState(value);
+  const [c, setC] = useState<CloudSetup>({
+    phoneNumberId: cloud?.phoneNumberId ?? "", wabaId: cloud?.wabaId ?? "", language: cloud?.language ?? "en",
+    templateWinback: cloud?.templateWinback ?? "", templateBirthday: cloud?.templateBirthday ?? "",
+    templateAnniversary: cloud?.templateAnniversary ?? "", templateReport: cloud?.templateReport ?? "", token: "",
+  });
+  const [showCloud, setShowCloud] = useState(false);
+  const f = (k: keyof CloudSetup, label: string, type = "text") => (
+    <label className="block text-sm">{label}
+      <input className="input" type={type} autoComplete="off" value={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.value })} />
+    </label>
+  );
+  return (
+    <section className="card space-y-3">
+      <h2 className="text-xl font-semibold">{t("settings.waTitle")}</h2>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); onSave(m); }}>
+        <fieldset className="space-y-1">
+          <legend className="mb-1">{t("settings.waMode")}</legend>
+          <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={m.mode === "assisted"} onChange={() => setM({ ...m, mode: "assisted" })} /><span>{t("settings.waAssisted")}</span></label>
+          <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={m.mode === "automatic"} disabled={!cloud || !!cloud.pausedReason} onChange={() => setM({ ...m, mode: "automatic" })} /><span>{t("settings.waAutomatic")}</span></label>
+        </fieldset>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm">{t("settings.quietFrom")}<input className="input" type="time" value={toTime(m.quietStartMin)} onChange={(e) => setM({ ...m, quietStartMin: fromTime(e.target.value) })} /></label>
+          <label className="block text-sm">{t("settings.quietTo")}<input className="input" type="time" value={toTime(m.quietEndMin)} onChange={(e) => setM({ ...m, quietEndMin: fromTime(e.target.value) })} /></label>
+        </div>
+        <label className="block text-sm">{t("settings.ownerWa")}<input className="input" inputMode="tel" value={m.ownerWhatsapp ?? ""} onChange={(e) => setM({ ...m, ownerWhatsapp: e.target.value || null })} /></label>
+        <button className="btn-primary">{t("security.save")}</button>
+      </form>
+
+      <div className="border-t border-slate-200 pt-3 dark:border-slate-700">
+        {cloud && !showCloud ? (
+          <div className="space-y-1 text-sm">
+            <p>{t("settings.cloudOn", { id: cloud.phoneNumberId, hint: cloud.tokenHint })}</p>
+            {cloud.pausedReason && <p className="err">{cloud.pausedReason}</p>}
+            <div className="flex gap-3">
+              <button className="underline" onClick={() => setShowCloud(true)}>{t("settings.cloudChange")}</button>
+              <button className="text-red-700 underline" onClick={onDisconnect}>{t("settings.cloudOff")}</button>
+            </div>
+          </div>
+        ) : showCloud || !cloud ? (
+          <details open={showCloud}>
+            <summary className="cursor-pointer font-semibold">{t("settings.cloudTitle")}</summary>
+            <p className="my-2 text-sm text-slate-500">{t("settings.cloudIntro")}</p>
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); onConnect(c); setC({ ...c, token: "" }); setShowCloud(false); }}>
+              {f("phoneNumberId", t("settings.cloudPhoneId"))}
+              {f("wabaId", t("settings.cloudWaba"))}
+              {f("templateWinback", t("settings.cloudTplWinback"))}
+              {f("templateBirthday", t("settings.cloudTplBirthday"))}
+              {f("templateAnniversary", t("settings.cloudTplAnniversary"))}
+              {f("templateReport", t("settings.cloudTplReport"))}
+              {f("language", t("settings.cloudLang"))}
+              {f("token", cloud ? t("settings.cloudTokenKeep", { hint: cloud.tokenHint }) : t("settings.cloudToken"), "password")}
+              <p className="text-xs text-slate-500 sm:col-span-2">{t("settings.cloudCost")}</p>
+              <button className="btn-primary sm:col-span-2">{t("settings.cloudConnect")}</button>
+            </form>
+          </details>
+        ) : null}
+      </div>
+    </section>
   );
 }

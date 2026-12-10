@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messaging-settings-get"
+description = "Enables the messaging_settings_get command without any pre-configured scope."
+commands.allow = ["messaging_settings_get"]
+
+[[permission]]
+identifier = "deny-messaging-settings-get"
+description = "Denies the messaging_settings_get command without any pre-configured scope."
+commands.deny = ["messaging_settings_get"]

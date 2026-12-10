@@ -68,6 +68,7 @@ export function ReceiptView({ id }: { id: number }) {
       <Row label={t("receipt.subtotal")} v={b.subtotalPaise} />
       {b.discountPaise > 0 && <Row label={t("receipt.discountTotal")} v={-b.discountPaise} />}
       {b.loyaltyPaise > 0 && <div className="text-[11px]">{t("receipt.loyalty", { amount: formatPaise(b.loyaltyPaise) })}</div>}
+      {b.offerPaise > 0 && b.offerLabel && <div className="text-[11px]">{t("receipt.offer", { label: b.offerLabel, amount: formatPaise(b.offerPaise) })}</div>}
       {gst && (
         <>
           <Row label={t("receipt.taxable")} v={b.taxablePaise} />

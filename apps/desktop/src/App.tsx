@@ -10,8 +10,12 @@ import { Settings } from "./screens/Settings";
 import { Billing } from "./screens/Billing";
 import { Bills } from "./screens/Bills";
 import { DayEnd } from "./screens/DayEnd";
+import { Messages } from "./screens/Messages";
+import { Customers } from "./screens/Customers";
+import { Retention } from "./screens/Retention";
+import { CheckIn } from "./screens/CheckIn";
 
-type Page = "billing" | "bills" | "day" | "catalog" | "settings";
+type Page = "billing" | "checkin" | "bills" | "messages" | "customers" | "retention" | "day" | "catalog" | "settings";
 const HEARTBEAT_MS = 30_000;
 const POLL_MS = 10_000;
 
@@ -27,6 +31,7 @@ export function App() {
   const [intent, setIntent] = useState<CatalogIntent>({ kind: "none" });
   const [palette, setPalette] = useState(false);
   const [lastUserId, setLastUserId] = useState<number | null>(null);
+  const [openCustomer, setOpenCustomer] = useState<number | null>(null);
   const lastBeat = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -122,6 +127,7 @@ export function App() {
   const s = status.session;
   const isOwner = s.role === "owner";
   const canEditCatalog = isOwner || s.role === "manager";
+  const hasCheckin = profile.modules.includes("checkIn");
   const openCatalog = (i: CatalogIntent) => {
     setIntent(i);
     setPage("catalog");
@@ -132,7 +138,11 @@ export function App() {
     { id: "find", label: canEditCatalog ? t("palette.editPrice") : t("palette.findItem"), hint: t("nav.catalog"), run: () => openCatalog({ kind: "search" }) },
     { id: "catalog", label: t("palette.openCatalog"), run: () => openCatalog({ kind: "none" }) },
     { id: "billing", label: t("nav.billing"), hint: "F9", run: () => setPage("billing") },
+    ...(hasCheckin ? [{ id: "checkin", label: t("nav.checkin"), run: () => setPage("checkin") }] : []),
     { id: "bills", label: t("nav.bills"), run: () => setPage("bills") },
+    { id: "messages", label: t("nav.messages"), run: () => setPage("messages") },
+    { id: "customers", label: t("nav.customers", { customers: profile.terminology.customers }), run: () => { setOpenCustomer(null); setPage("customers"); } },
+    ...(canEditCatalog ? [{ id: "retention", label: t("nav.retention"), run: () => setPage("retention") }] : []),
     ...(canEditCatalog ? [{ id: "day", label: t("nav.dayEnd"), run: () => setPage("day") }] : []),
     ...(isOwner ? [{ id: "settings", label: t("nav.settings"), run: () => setPage("settings") }] : []),
     { id: "lock", label: t("nav.lock"), hint: t("palette.lockHint"), run: lock },
@@ -142,7 +152,11 @@ export function App() {
       <nav className="flex w-56 flex-col gap-1 bg-white p-4 shadow-sm dark:bg-slate-800">
         <div className="mb-4 font-semibold text-accent">{profile.productName}</div>
         <button className="btn-ghost justify-start" onClick={() => setPage("billing")}>{t("nav.billing")}</button>
+        {hasCheckin && <button className="btn-ghost justify-start" onClick={() => setPage("checkin")}>{t("nav.checkin")}</button>}
         <button className="btn-ghost justify-start" onClick={() => setPage("bills")}>{t("nav.bills")}</button>
+        <button className="btn-ghost justify-start" onClick={() => setPage("messages")}>{t("nav.messages")}</button>
+        <button className="btn-ghost justify-start" onClick={() => { setOpenCustomer(null); setPage("customers"); }}>{t("nav.customers", { customers: profile.terminology.customers })}</button>
+        {canEditCatalog && <button className="btn-ghost justify-start" onClick={() => setPage("retention")}>{t("nav.retention")}</button>}
         {canEditCatalog && <button className="btn-ghost justify-start" onClick={() => setPage("day")}>{t("nav.dayEnd")}</button>}
         <button className="btn-ghost justify-start" onClick={() => openCatalog({ kind: "none" })}>{t("nav.catalog")}</button>
         {isOwner && <button className="btn-ghost justify-start" onClick={() => setPage("settings")}>{t("nav.settings")}</button>}
@@ -155,7 +169,11 @@ export function App() {
         {notice && isOwner && <p className="err" role="alert">{notice}</p>}
         <p className="text-sm text-slate-500">{t("home.signedInAs", { name: s.name, role: t(`role.${s.role}`) })}</p>
         {page === "billing" && <Billing profile={profile} role={s.role} userId={s.user_id} userName={s.name} />}
+        {page === "checkin" && hasCheckin && <CheckIn />}
         {page === "bills" && <Bills role={s.role} />}
+        {page === "messages" && <Messages canSendAll />}
+        {page === "customers" && <Customers key={openCustomer ?? "list"} role={s.role} initial={openCustomer} title={profile.terminology.customers} />}
+        {page === "retention" && canEditCatalog && <Retention onOpenCustomer={(id) => { setOpenCustomer(id); setPage("customers"); }} />}
         {page === "day" && canEditCatalog && <DayEnd />}
         {page === "catalog" && <Catalog profile={profile} role={s.role} intent={intent} />}
         {page === "settings" && isOwner && <Settings idleSecs={status.idle_timeout_secs} onChanged={refresh} />}

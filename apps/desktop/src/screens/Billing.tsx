@@ -60,6 +60,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
   const [customer, setCustomer] = useState<CustomerSummary | null>(null);
   const [lookupDone, setLookupDone] = useState(false);
   const [applyReward, setApplyReward] = useState<number | null>(null);
+  const [offerCode, setOfferCode] = useState<string | null>(null);
   const [preview, setPreview] = useState<BillPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [mode, setMode] = useState<PaymentMode>("cash");
@@ -96,8 +97,9 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
       customerId: customer?.id ?? null,
       lines: lines.map(({ itemId, variant, qty, discount, staffId }) => ({ itemId, variant, qty, discount, staffId })),
       applyMilestone: applyReward,
+      offerCode,
     }),
-    [customer, lines, applyReward],
+    [customer, lines, applyReward, offerCode],
   );
 
   // The backend computes every total; the screen only shows them.
@@ -120,6 +122,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
   useEffect(() => {
     const digits = phone.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
     setApplyReward(null);
+    setOfferCode(null);
     if (digits.length !== 10) {
       setCustomer(null);
       setLookupDone(false);
@@ -160,6 +163,7 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
     setPhone("");
     setCustomer(null);
     setApplyReward(null);
+    setOfferCode(null);
     setReceived("");
     setSplit(false);
     setSplitCash("");
@@ -325,6 +329,27 @@ export function Billing({ profile, role, userId, userName }: { profile: Profile;
               <input type="checkbox" className="h-5 w-5" checked={applyReward === offer.visit} onChange={(e) => setApplyReward(e.target.checked ? offer.visit : null)} />
               {t("bill.offerApply")}
             </label>
+          </div>
+        )}
+
+        {preview && preview.offersAvailable.length > 0 && (
+          <div className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100" role="status">
+            <div className="font-semibold">{t("bill.offersTitle")}</div>
+            {preview.offersAvailable.map((o) => (
+              <label key={o.code} className="mt-1 flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="offer"
+                  className="h-5 w-5"
+                  checked={offerCode === o.code}
+                  onChange={() => setOfferCode(o.code)}
+                />
+                {t("bill.offerLine", { label: o.label, code: o.code, amount: formatPaise(o.amountPaise) })}
+              </label>
+            ))}
+            {offerCode && (
+              <button className="mt-1 text-sm underline" onClick={() => setOfferCode(null)}>{t("bill.offerNone")}</button>
+            )}
           </div>
         )}
 
@@ -536,6 +561,7 @@ function Totals({ p }: { p: BillPreview }) {
       {c.discountPaise > 0 && row(t("bill.subtotal"), c.subtotalPaise)}
       {c.lineDiscountPaise > 0 && row(t("bill.discountTotal"), -c.lineDiscountPaise)}
       {p.loyaltyAppliedPaise > 0 && row(t("bill.reward"), -p.loyaltyAppliedPaise)}
+      {p.offerAppliedPaise > 0 && row(t("bill.offer"), -p.offerAppliedPaise)}
       {c.taxPaise > 0 && row(t("bill.gst"), c.taxPaise)}
       {c.roundoffPaise !== 0 && row(t("bill.roundoff"), c.roundoffPaise)}
       {row(t("bill.total"), c.totalPaise, true)}
