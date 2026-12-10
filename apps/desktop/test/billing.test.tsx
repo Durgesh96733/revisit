@@ -7,7 +7,7 @@ const calls: { cmd: string; args: unknown }[] = [];
 
 const bill = {
   id: 7, number: "INV/26-27/0001", docType: "bill_of_supply", status: "final", createdAt: 0, date: "2026-12-10", time: "10:30",
-  customerName: HOSTILE, customerPhone: "+919876543210", userName: HOSTILE,
+  customerName: HOSTILE, customerPhone: "+919876543210", userName: HOSTILE, extras: { tableToken: "T-12", followUpOn: null, alterationDue: null },
   lines: [{ name: HOSTILE, variant: null, hsnSac: null, unitPricePaise: 25000, qty: 1, grossPaise: 25000, discountPaise: 0,
     taxablePaise: 25000, gstRateBp: 0, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, staffName: null }],
   payments: [{ mode: "upi", amountPaise: 25000 }], subtotalPaise: 25000, discountPaise: 0, loyaltyPaise: 0, taxablePaise: 25000,
@@ -28,7 +28,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "billing_settings_get":
         return { paymentModes: ["cash", "upi"], upiId: "shop@okaxis", footer: "Thanks", roundToRupee: true, paperWidthMm: 80 };
       case "bill_preview":
-        return { lines: [], docType: "bill_of_supply", loyaltyOffer: null, loyaltyAppliedPaise: 0, offersAvailable: [], offerAppliedPaise: 0, needsApproval: false, discountCapBp: 1000,
+        return { lines: [], docType: "bill_of_supply", loyaltyOffer: null, loyaltyAppliedPaise: 0, offersAvailable: [], offerAppliedPaise: 0, needsApproval: false, discountCapBp: 1000, memberships: [],
           calc: { lines: [{ grossPaise: 25000, discountPaise: 0, lineDiscountPaise: 0, taxablePaise: 25000, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, totalPaise: 25000 }],
             subtotalPaise: 25000, lineDiscountPaise: 0, billDiscountPaise: 0, discountPaise: 0, taxablePaise: 25000, cgstPaise: 0,
             sgstPaise: 0, igstPaise: 0, taxPaise: 0, roundoffPaise: 0, totalPaise: 25000, discountBp: 0 } };
@@ -68,7 +68,7 @@ describe("billing screen", () => {
     await waitFor(() => expect(calls.some((c) => c.cmd === "bill_save")).toBe(true));
     const input = (calls.find((c) => c.cmd === "bill_save")!.args as { input: Record<string, unknown> }).input;
     expect(input).toEqual({
-      draft: { customerId: null, lines: [{ itemId: 1, variant: null, qty: 1, discount: { kind: "none" }, staffId: null }], applyMilestone: null, offerCode: null },
+      draft: { customerId: null, lines: [{ itemId: 1, variant: null, qty: 1, discount: { kind: "none" }, staffId: null, useMembership: null }], applyMilestone: null, offerCode: null, extras: { tableToken: null, followUpOn: null, alterationDue: null } },
       payments: [{ mode: "cash", amountPaise: 25000, reference: null }],
       expectedTotalPaise: 25000,
       approver: null,
@@ -77,6 +77,7 @@ describe("billing screen", () => {
     await screen.findByText("INV/26-27/0001");
     expect(document.querySelector("img[src=x]")).toBeNull();
     expect(screen.getAllByText(HOSTILE).length).toBeGreaterThan(2);
+    expect(screen.getByText("Token T-12")).toBeTruthy();
     expect(document.querySelector(".receipt")?.getAttribute("data-paper")).toBe("58");
 
   });

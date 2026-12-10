@@ -16,7 +16,9 @@ use revisit_core::catalog::{ImportPreview, Item, ItemInput, MAX_IMPORT_BYTES};
 use revisit_core::crm::{CustomerEdit, CustomerFilter, CustomerProfile, CustomerRow};
 use revisit_core::customers::{CustomerInput, CustomerSummary};
 use revisit_core::messaging::CloudTransport;
+use revisit_core::modules::{Appointment, AppointmentInput, Membership, StockRow};
 use revisit_core::receipt::{Receipt, UpiQr};
+use revisit_core::reports::{Dashboard, ExportFormat, ReportKind, Table};
 use revisit_core::retention::{
     CloudConfig, CloudSendSummary, CloudSetup, QueueView, RetentionSettings, SecretStore,
     WeeklyReport,
@@ -733,6 +735,125 @@ fn customer_checkin(state: tauri::State<'_, AppCore>, phone: String) -> AppResul
     state.get()?.customer_checkin(&phone)
 }
 
+// ---------------------------------------------------------------- Phase 5: modules + reports
+
+#[tauri::command]
+fn memberships_for(
+    state: tauri::State<'_, AppCore>,
+    customer_id: i64,
+) -> AppResult<Vec<Membership>> {
+    state.get()?.memberships_for(customer_id)
+}
+
+#[tauri::command]
+fn memberships_expiring(state: tauri::State<'_, AppCore>) -> AppResult<Vec<Membership>> {
+    state.get()?.memberships_expiring(14)
+}
+
+#[tauri::command]
+fn membership_freeze(state: tauri::State<'_, AppCore>, id: i64, freeze: bool) -> AppResult<()> {
+    state.get()?.membership_freeze(id, freeze)
+}
+
+#[tauri::command]
+fn appointments_for_day(
+    state: tauri::State<'_, AppCore>,
+    date: String,
+) -> AppResult<Vec<Appointment>> {
+    cap(&date, 20)?;
+    state.get()?.appointments_for_day(&date)
+}
+
+#[tauri::command]
+fn appointment_book(
+    state: tauri::State<'_, AppCore>,
+    appointment: AppointmentInput,
+) -> AppResult<i64> {
+    cap(&appointment.date, 20)?;
+    state.get()?.appointment_book(appointment)
+}
+
+#[tauri::command]
+fn appointment_set_status(
+    state: tauri::State<'_, AppCore>,
+    id: i64,
+    status: String,
+) -> AppResult<()> {
+    cap(&status, 20)?;
+    state.get()?.appointment_set_status(id, &status)
+}
+
+#[tauri::command]
+fn stock_list(state: tauri::State<'_, AppCore>) -> AppResult<Vec<StockRow>> {
+    state.get()?.stock_list()
+}
+
+#[tauri::command]
+fn stock_adjust(
+    state: tauri::State<'_, AppCore>,
+    item_id: i64,
+    variant: Option<String>,
+    count: i64,
+    note: String,
+) -> AppResult<()> {
+    cap(&note, 500)?;
+    if let Some(v) = &variant {
+        cap(v, 60)?;
+    }
+    state.get()?.stock_adjust(item_id, variant, count, &note)
+}
+
+#[tauri::command]
+fn last_order(
+    state: tauri::State<'_, AppCore>,
+    customer_id: i64,
+) -> AppResult<Vec<(i64, Option<String>, i64)>> {
+    state.get()?.last_order(customer_id)
+}
+
+#[tauri::command]
+fn dashboard(state: tauri::State<'_, AppCore>) -> AppResult<Dashboard> {
+    state.get()?.dashboard()
+}
+
+#[tauri::command]
+fn report(
+    state: tauri::State<'_, AppCore>,
+    kind: ReportKind,
+    from: String,
+    to: String,
+) -> AppResult<Table> {
+    cap(&from, 20)?;
+    cap(&to, 20)?;
+    state.get()?.report(kind, &from, &to)
+}
+
+#[tauri::command]
+async fn report_export(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppCore>,
+    kind: ReportKind,
+    from: String,
+    to: String,
+    format: ExportFormat,
+) -> AppResult<bool> {
+    cap(&from, 20)?;
+    cap(&to, 20)?;
+    // Role and PIN checks happen while building, before any dialog opens.
+    let file = blocking(&state, move |c| c.report_export(kind, &from, &to, format)).await?;
+    let ext = if format == ExportFormat::Csv {
+        "csv"
+    } else {
+        "xlsx"
+    };
+    files::save_bytes(&window, "Save report", &file.file_name, ext, file.bytes).await
+}
+
+#[tauri::command]
+fn my_day(state: tauri::State<'_, AppCore>) -> AppResult<Table> {
+    state.get()?.my_day()
+}
+
 // ---------------------------------------------------------------- navigation guard
 
 /// The webview may only ever show the bundled app. External links (WhatsApp,
@@ -860,6 +981,19 @@ pub fn run() {
             staff_for_billing,
             receipt,
             upi_qr,
+            memberships_for,
+            memberships_expiring,
+            membership_freeze,
+            appointments_for_day,
+            appointment_book,
+            appointment_set_status,
+            stock_list,
+            stock_adjust,
+            last_order,
+            dashboard,
+            report,
+            report_export,
+            my_day,
             messages_queue,
             message_open,
             message_mark,

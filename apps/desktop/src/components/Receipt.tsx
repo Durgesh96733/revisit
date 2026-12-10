@@ -51,6 +51,7 @@ export function ReceiptView({ id }: { id: number }) {
       <div className="flex justify-between"><span>{b.number}</span><span>{b.date.split("-").reverse().join("/")} {b.time}</span></div>
       {b.cancelsNumber && <div>{t("receipt.against", { number: b.cancelsNumber })}</div>}
       {b.cancelReason && <div>{t("receipt.reason", { reason: b.cancelReason })}</div>}
+      {b.extras.tableToken && <div className="text-[14px] font-bold">{t("receipt.token", { token: b.extras.tableToken })}</div>}
       {b.customerName && <div>{b.customerName} {b.customerPhone && `(${b.customerPhone.slice(-4).padStart(10, "•")})`}</div>}
       <hr className="my-1 border-dashed border-black" />
       {b.lines.map((l, i) => (
@@ -81,6 +82,8 @@ export function ReceiptView({ id }: { id: number }) {
       <div className="flex justify-between text-[14px] font-bold"><span>{t("receipt.total")}</span><span>{formatPaise(b.totalPaise)}</span></div>
       {b.payments.map((p, i) => <Row key={i} label={t(`pay.${p.mode}`)} v={p.amountPaise} />)}
       {!gst && biz.gstStatus === "composition" && <div className="mt-1 text-[11px]">{t("receipt.composition")}</div>}
+      {b.extras.followUpOn && <div className="mt-1 font-bold">{t("receipt.followUp", { date: b.extras.followUpOn.split("-").reverse().join("/") })}</div>}
+      {b.extras.alterationDue && <div className="mt-1 font-bold">{t("receipt.alteration", { date: b.extras.alterationDue.split("-").reverse().join("/") })}</div>}
       {r.footer && <div className="mt-2 text-center">{r.footer}</div>}
       <div className="mt-1 text-center text-[10px]">{t("receipt.servedByUser", { name: b.userName })}</div>
     </div>

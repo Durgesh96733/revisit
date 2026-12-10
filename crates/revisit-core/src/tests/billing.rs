@@ -21,6 +21,7 @@ fn line(id: i64, qty: i64) -> BillLineInput {
         qty,
         discount: Discount::None,
         staff_id: None,
+        use_membership: None,
     }
 }
 
@@ -33,6 +34,7 @@ fn draft(core: &Core, customer: Option<i64>) -> BillDraft {
         ],
         apply_milestone: None,
         offer_code: None,
+        extras: Default::default(),
     }
 }
 
@@ -450,6 +452,7 @@ fn inactive_items_and_unknown_staff_are_refused() {
         lines: vec![line(item_id(&core, "Haircut - Men"), 1)],
         apply_milestone: None,
         offer_code: None,
+        extras: Default::default(),
     };
     d.lines[0].staff_id = Some(999);
     assert!(matches!(

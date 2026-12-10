@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-memberships-for"
+description = "Enables the memberships_for command without any pre-configured scope."
+commands.allow = ["memberships_for"]
+
+[[permission]]
+identifier = "deny-memberships-for"
+description = "Denies the memberships_for command without any pre-configured scope."
+commands.deny = ["memberships_for"]

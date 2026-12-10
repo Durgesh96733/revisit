@@ -24,6 +24,10 @@ pub enum MessageKind {
     Birthday,
     Anniversary,
     Report,
+    Renewal,
+    Appointment,
+    Followup,
+    Alteration,
 }
 
 impl MessageKind {
@@ -33,10 +37,14 @@ impl MessageKind {
             Self::Birthday => "birthday",
             Self::Anniversary => "anniversary",
             Self::Report => "report",
+            Self::Renewal => "renewal",
+            Self::Appointment => "appointment",
+            Self::Followup => "followup",
+            Self::Alteration => "alteration",
         }
     }
     pub fn is_marketing(self) -> bool {
-        !matches!(self, Self::Report)
+        matches!(self, Self::Winback | Self::Birthday | Self::Anniversary)
     }
 }
 
@@ -124,6 +132,27 @@ pub fn validate_template(t: &str, kind: MessageKind) -> Result<(), String> {
         // The opt-out line is added automatically; a second one confuses.
     }
     Ok(())
+}
+
+/// Fixed text for service reminders: no offers, nothing editable, and for
+/// clinics nothing beyond "your follow-up visit is due" (no health details).
+pub fn reminder_text(kind: MessageKind, name: &str, business: &str, detail: &str) -> String {
+    let name = clean_value(name, MAX_NAME_CHARS);
+    let business = clean_value(business, MAX_BUSINESS_CHARS);
+    let detail = clean_value(detail, 80);
+    match kind {
+        MessageKind::Renewal => {
+            format!("Hi {name}, your {detail}. Renew at {business} to keep going.")
+        }
+        MessageKind::Appointment => {
+            format!("Hi {name}, a reminder of your appointment at {business} on {detail}.")
+        }
+        MessageKind::Followup => format!("Your follow-up visit at {business} is due."),
+        MessageKind::Alteration => {
+            format!("Hi {name}, your alteration at {business} is ready for pickup.")
+        }
+        _ => String::new(),
+    }
 }
 
 pub struct Values<'a> {

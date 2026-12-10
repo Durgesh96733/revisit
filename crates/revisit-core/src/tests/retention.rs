@@ -456,9 +456,11 @@ fn winback_offer_is_single_use_and_customer_bound() {
             qty: 2,
             discount: Discount::None,
             staff_id: None,
+            use_membership: None,
         }],
         apply_milestone: None,
         offer_code: code,
+        extras: Default::default(),
     };
     let p = core.bill_preview(&draft(c, None)).unwrap();
     assert_eq!(p.offers_available.len(), 1);
@@ -554,6 +556,7 @@ fn cloud_api_mode() {
         template_birthday: "birthday_wish".into(),
         template_anniversary: String::new(),
         template_report: String::new(),
+        template_reminder: String::new(),
         token: tok.into(),
     };
     meta.answers

@@ -269,8 +269,7 @@ still blocks another win-back for 30 days.
 counter the cashier doesn't need it: the customer's open offers are listed
 when their number is entered. The code is for checking.
 
-**D58. Offers stack with loyalty rewards** (both are earned), capped at the
-bill amount, and neither needs a manager PIN.
+**D58. (Replaced by D69 in Phase 5.)** Offers stacked with loyalty rewards.
 
 **D59. Assisted send is two steps:** "Send on WhatsApp" opens WhatsApp with
 the text ready, then "Did you send it?". The app never assumes a message
@@ -306,3 +305,68 @@ with the clinic module in Phase 5.
 **D66. Gym check-in** is a separate screen (just the phone number) that
 records a visit without a bill. Membership expiry on the weekly report
 arrives with the gym module in Phase 5.
+
+## Phase 5 — Business modules, roles, reports
+
+**D67. Editing an item no longer changes its stock count.** Before, saving
+an item wrote the stock from the form, so an edit could silently undo sales.
+Now stock only changes by a sale, a cancelled bill, or "Correct count" in
+Stock (with a reason, audited). New variants start at the form's count.
+
+**D68. Salon packages are the membership item type with "covers"** (one
+service, a number of sessions, a validity). Gym memberships are the same
+type with no covered service. One table, one set of rules, fewer screens.
+Using a session is a ₹0 line on the bill ("Haircut (from package)") so the
+visit is still recorded; it can't carry a discount.
+
+**D69. Offers and loyalty rewards don't stack by default** (spec 9.1 #5).
+The owner can allow it in Bills & payments settings. Replaces D58.
+
+**D70. Staff can add at most 40 new customers a day.** Enough for any
+real counter; stops a staff member inventing numbers to farm rewards.
+Owners and managers have no cap.
+
+**D71. Birthdays:** staff can add a missing birthday but not change a saved
+one (changing it is how birthday offers get farmed). Owner/manager changes
+are recorded in the activity log.
+
+**D72. Reminders (renewal, appointment, follow-up, alteration) are
+transactional** — they go to every customer with a number who hasn't
+opted out, not only those who agreed to offers. They carry no offer (enforced
+by a database CHECK), and they use their own WhatsApp template ("utility").
+
+**D73. Clinic follow-up reminders say only "Your follow-up visit at
+{business} is due."** No doctor, treatment, or reason — the text is fixed in
+code and tested.
+
+**D74. Gym check-in enforces the membership** once a member has ever had
+one: a paused, ended or used-up membership is refused with a plain message.
+A member without any membership history is still just recorded (pay-per-visit
+gyms keep working). One check-in per day uses one session.
+
+**D75. Pausing a membership** is owner/manager only. Resuming adds the
+paused days to the end date.
+
+**D76. Stock below zero is refused at billing** with a message that says
+how many are left and where to correct the count, instead of allowing
+negative stock.
+
+**D77. Exports:** CSV (UTF-8 with BOM so Excel shows ₹ and Hindi names) and
+Excel. Every text cell that could start a formula gets a leading `'`
+(`= + - @ tab CR | %`). In Excel files all text is written as text cells,
+never formulas. PDF is "Print → Microsoft Print to PDF", as for bills.
+
+**D78. The customer list export is owner-only, asks for the PIN again,
+and is logged.** Viewing it on screen is also logged. All other report
+exports are manager+ and logged.
+
+**D79. Reports cover at most 366 days at a time** so a slow PC never hangs.
+Credit notes appear as negative amounts so totals match the day-end report.
+
+**D80. Staff see "My bills today"** (their own bills by payment mode) above
+the bills list and nothing else from reports.
+
+**D81. Deferred:** merging duplicate customers (needs a careful design for
+bills and consent history — Phase 6); lock on Windows lock/sleep moves to
+Phase 6 with the other Windows-only integration (idle auto-lock still
+covers an unattended counter).

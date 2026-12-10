@@ -18,6 +18,8 @@ export interface ItemDraft {
   sessions: string;
   variants: string;
   stock: string;
+  coversItemId: number | null;
+  lowStockAt: string;
 }
 
 let seq = 0;
@@ -27,7 +29,7 @@ const s = (n: number | null | undefined) => (n == null ? "" : String(n));
 export function blankDraft(type: ItemType, gstRateBp: number): ItemDraft {
   return {
     key: newKey(), selected: true, type, name: "", category: "", price: "", isFree: false, gstRateBp,
-    hsnSac: "", durationMin: "", validityDays: type === "membership" ? "30" : "", sessions: "", variants: "", stock: "",
+    hsnSac: "", durationMin: "", validityDays: type === "membership" ? "30" : "", sessions: "", variants: "", stock: "", coversItemId: null, lowStockAt: "",
   };
 }
 
@@ -36,6 +38,7 @@ export function draftFromInput(i: ItemInput, selected = true): ItemDraft {
     key: newKey(), selected, type: i.type, name: i.name, category: i.category, price: paiseToInput(i.pricePaise),
     isFree: i.isFree, gstRateBp: i.gstRateBp, hsnSac: i.hsnSac ?? "", durationMin: s(i.durationMin),
     validityDays: s(i.validityDays), sessions: s(i.sessions), variants: i.variants.join(", "), stock: s(i.stock),
+    coversItemId: i.coversItemId ?? null, lowStockAt: s(i.lowStockAt),
   };
 }
 
@@ -74,6 +77,8 @@ export function draftToInput(d: ItemDraft): { input: ItemInput | null; errors: R
     sessions: d.type === "membership" ? int(d.sessions, "sessions") : null,
     variants: d.variants.split(",").map((v) => v.trim()).filter(Boolean),
     stock: d.type === "product" ? int(d.stock, "stock") : null,
+    coversItemId: d.type === "membership" ? d.coversItemId : null,
+    lowStockAt: d.type === "product" ? int(d.lowStockAt, "lowStockAt") : null,
   };
   return { input: Object.keys(errors).length ? null : input, errors };
 }

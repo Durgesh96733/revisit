@@ -182,6 +182,9 @@ pub struct BillLineInput {
     pub discount: Discount,
     #[serde(default)]
     pub staff_id: Option<i64>,
+    /// Pay for this line from the customer's package (membership id).
+    #[serde(default)]
+    pub use_membership: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -196,6 +199,9 @@ pub struct BillDraft {
     /// Apply one of this customer's open offers (win-back, birthday…).
     #[serde(default)]
     pub offer_code: Option<String>,
+    /// Table/token (café), follow-up date (clinic), alteration date (boutique).
+    #[serde(default)]
+    pub extras: crate::modules::BillExtras,
 }
 
 /// An open, customer-bound offer the cashier can apply.
@@ -265,6 +271,8 @@ pub struct BillPreview {
     pub loyalty_applied_paise: i64,
     pub offers_available: Vec<OfferChoice>,
     pub offer_applied_paise: i64,
+    /// The customer's memberships and packages (for "use package").
+    pub memberships: Vec<crate::modules::Membership>,
     /// Discount above the signed-in user's limit: needs an owner/manager PIN.
     pub needs_approval: bool,
     pub discount_cap_bp: Option<i64>,
@@ -354,6 +362,8 @@ struct Resolved {
     offers: Vec<OfferChoice>,
     /// (offer id, amount) of the offer applied.
     applied_offer: Option<(i64, i64)>,
+    memberships: Vec<crate::modules::Membership>,
+    extras: crate::modules::BillExtras,
     settings: BillingSettings,
     /// Discount the cashier chose (loyalty rewards excluded: they are earned,
     /// not given, so they never need a manager PIN).
@@ -376,15 +386,24 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
     let mut calc_lines = Vec::with_capacity(draft.lines.len());
     let mut staff = Vec::with_capacity(draft.lines.len());
     let mut hsn = Vec::with_capacity(draft.lines.len());
+    let today_ymd = Ymd::parse(today).ok_or_else(|| AppError::Internal("bad date".into()))?;
+    let mut stock_wanted: std::collections::HashMap<(i64, Option<String>), i64> =
+        Default::default();
+    let mut package_qty: std::collections::HashMap<i64, i64> = Default::default();
     for l in &draft.lines {
-        let item: Option<(String, i64, i64, Option<String>, bool)> = conn
+        if let Some(m) = l.use_membership {
+            *package_qty.entry(m).or_default() += l.qty;
+        }
+    }
+    for l in &draft.lines {
+        let item: Option<(String, i64, i64, Option<String>, String)> = conn
             .query_row(
-                "SELECT name, price_paise, gst_rate_bp, hsn_sac, is_free FROM items WHERE id = ?1 AND active = 1",
+                "SELECT name, price_paise, gst_rate_bp, hsn_sac, type FROM items WHERE id = ?1 AND active = 1",
                 [l.item_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)? == 1)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?;
-        let Some((name, price, rate, hsn_sac, _free)) = item else {
+        let Some((mut name, mut price, rate, hsn_sac, item_type)) = item else {
             return Err(AppError::validation(
                 "An item on this bill is no longer in the catalog. Remove it and add it again.",
             ));
@@ -417,6 +436,36 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
                 return Err(AppError::validation("Choose an active staff member."));
             }
         }
+        if item_type == "membership" {
+            if draft.customer_id.is_none() {
+                return Err(AppError::Validation(format!(
+                    "Add the customer's number to sell {name}."
+                )));
+            }
+            if l.qty != 1 || l.use_membership.is_some() {
+                return Err(AppError::Validation(format!("Sell one {name} at a time.")));
+            }
+        }
+        if let Some(mid) = l.use_membership {
+            let pkg = crate::modules::check_package_use(
+                conn,
+                draft.customer_id,
+                mid,
+                l.item_id,
+                package_qty[&mid],
+                today_ymd,
+            )?;
+            if !matches!(l.discount, Discount::None) {
+                return Err(AppError::validation(
+                    "A service paid from a package can't also have a discount.",
+                ));
+            }
+            name = format!("{name} (from {pkg})");
+            price = 0;
+        }
+        *stock_wanted
+            .entry((l.item_id, l.variant.clone()))
+            .or_default() += l.qty;
         lines.push(PreviewLine {
             item_id: l.item_id,
             name,
@@ -434,6 +483,9 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
         staff.push(l.staff_id);
         hsn.push(hsn_sac);
     }
+    crate::modules::check_stock(conn, &stock_wanted)?;
+    let extras =
+        crate::modules::check_extras(core, &draft.extras, today_ymd, draft.customer_id.is_some())?;
     let base_input = CalcInput {
         lines: calc_lines,
         bill_discount_paise: 0,
@@ -532,6 +584,15 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
             }
         },
     };
+    if applied.is_some() && applied_offer.is_some() && !settings.allow_offer_stacking {
+        return Err(AppError::validation(
+            "Use either the loyalty reward or the offer on one bill, not both.",
+        ));
+    }
+    let memberships = match draft.customer_id {
+        Some(cid) => crate::modules::memberships_of(conn, cid, today_ymd)?,
+        None => vec![],
+    };
     let manual_discount_bp = base.discount_bp;
     let bill_discount = loyalty_paise + applied_offer.map_or(0, |o| o.1);
     let calc = if bill_discount == 0 {
@@ -554,6 +615,8 @@ fn resolve(core: &Core, conn: &Connection, draft: &BillDraft, today: &str) -> Ap
         applied,
         offers,
         applied_offer,
+        memberships,
+        extras,
         settings,
         manual_discount_bp,
     })
@@ -815,6 +878,7 @@ pub struct BillDetail {
     /// Offer used on this bill (part of the discount).
     pub offer_label: Option<String>,
     pub offer_paise: i64,
+    pub extras: crate::modules::BillExtras,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -933,6 +997,20 @@ impl Core {
         let me = self.require(Permission::CustomerAdd)?;
         let c = customers::validate(&input, self.today()).map_err(AppError::Fields)?;
         let conn = self.conn();
+        // Fake customers to farm offers: staff can add only so many a day.
+        if me.role == Role::Staff {
+            let since = dates::ist_midnight(self.today());
+            let added: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM customers WHERE created_by_user = ?1 AND created_at >= ?2",
+                params![me.user_id, since],
+                |r| r.get(0),
+            )?;
+            if added >= customers::STAFF_DAILY_NEW_CUSTOMERS {
+                return Err(AppError::validation(
+                    "You've added a lot of new customers today. Ask the owner or a manager to add this one.",
+                ));
+            }
+        }
         let tx = conn.unchecked_transaction()?;
         let id = customers::create(&tx, &c, me.user_id)?;
         audit::append(
@@ -967,6 +1045,7 @@ impl Core {
             loyalty_applied_paise: r.applied.as_ref().map_or(0, |a| a.amount_paise),
             offer_applied_paise: r.applied_offer.map_or(0, |o| o.1),
             offers_available: r.offers,
+            memberships: r.memberships,
             loyalty_offer: r.offer,
             lines: r.lines,
             calc: r.calc,
@@ -1105,6 +1184,22 @@ impl Core {
             params![prev, hash, id, format!("pending-{number}")],
         )?;
 
+        crate::modules::save_extras(&tx, id, &r.extras)?;
+        let module_lines: Vec<(i64, Option<String>, i64, Option<i64>)> = input
+            .draft
+            .lines
+            .iter()
+            .map(|l| (l.item_id, l.variant.clone(), l.qty, l.use_membership))
+            .collect();
+        crate::modules::on_bill_saved(
+            &tx,
+            id,
+            input.draft.customer_id,
+            &module_lines,
+            me.user_id,
+            today_ymd,
+            now,
+        )?;
         if let Some((offer_id, amount)) = r.applied_offer {
             // Single use: only an open offer can be claimed, even in a race.
             let claimed = tx.execute(
@@ -1307,6 +1402,7 @@ impl Core {
              WHERE redeemed_invoice_id = ?1",
             [id],
         )?;
+        crate::modules::on_bill_cancelled(&tx, id, cn, me.user_id, now)?;
         if let Some(cid) = customer_id {
             refresh_visit(&tx, cid, &orig_date, loyalty.min_visit_paise)?;
         }
@@ -1581,11 +1677,13 @@ pub(crate) fn load_detail(conn: &Connection, id: i64) -> AppResult<Option<BillDe
                     cancel_reason: r.get(20)?,
                     offer_label: r.get(21)?,
                     offer_paise: r.get(22)?,
+                    extras: Default::default(),
                 })
             },
         )
         .optional()?;
     let Some(mut d) = head else { return Ok(None) };
+    d.extras = crate::modules::load_extras(conn, id)?;
     let mut st = conn.prepare(
         "SELECT l.name_snapshot, l.variant_snapshot, l.hsn_sac_snapshot, l.unit_price_paise, l.qty, l.gross_paise, l.discount_paise,
                 l.taxable_paise, l.gst_rate_bp, l.cgst_paise, l.sgst_paise, l.igst_paise, u.name

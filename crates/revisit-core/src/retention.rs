@@ -212,6 +212,10 @@ pub struct CloudConfig {
     pub template_anniversary: String,
     #[serde(default)]
     pub template_report: String,
+    /// Utility template for service reminders ({{1}} name, {{2}} business,
+    /// {{3}} details such as the date).
+    #[serde(default)]
+    pub template_reminder: String,
     /// Last 4 characters of the token, for display only.
     #[serde(default)]
     pub token_hint: String,
@@ -577,6 +581,7 @@ pub struct PlanResult {
     pub expired: i64,
     pub report_queued: bool,
     pub capped: bool,
+    pub reminders: i64,
 }
 
 /// Build today's queue. Safe to run any number of times a day.
@@ -818,7 +823,11 @@ pub(crate) fn plan(core: &Core, conn: &Connection, today: Ymd) -> AppResult<Plan
     }
     out.capped = queued_today >= cap;
 
-    // 5. Weekly report to the owner.
+    // 5. Service reminders (transactional: no offers, no consent needed,
+    // but never to anyone who asked us to stop).
+    out.reminders = plan_reminders(&tx, today, &business)?;
+
+    // 6. Weekly report to the owner.
     let weekday = ((dates::to_days(today) + 3).rem_euclid(7) + 1) as u32; // 1970-01-01 was a Thursday
     if s.report_to_owner
         && weekday == s.report_weekday
@@ -851,6 +860,119 @@ pub(crate) fn plan(core: &Core, conn: &Connection, today: Ymd) -> AppResult<Plan
     }
     tx.commit()?;
     Ok(out)
+}
+
+/// Membership renewals (7 days before and on the last day), appointments
+/// (the day before), clinic follow-ups and boutique alterations (on the day).
+fn plan_reminders(conn: &Connection, today: Ymd, business: &str) -> AppResult<i64> {
+    let t = today.iso();
+    let in7 = add_days(today, 7).iso();
+    let tomorrow = add_days(today, 1);
+    let tm_from = dates::ist_midnight(tomorrow);
+    // kind, ref, customer, phone, name, detail
+    let mut rows: Vec<(MessageKind, i64, i64, String, String, String)> = Vec::new();
+    let ok_customer = "c.erased_at IS NULL AND c.opted_out_at IS NULL AND c.phone_e164 IS NOT NULL";
+    {
+        let mut st = conn.prepare(&format!(
+            "SELECT m.id, c.id, c.phone_e164, c.name, m.name_snapshot, m.end_on FROM memberships m JOIN customers c ON c.id = m.customer_id
+             WHERE m.status = 'active' AND m.covers_item_id IS NULL AND m.end_on IN (?1, ?2) AND {ok_customer}
+               AND NOT EXISTS (SELECT 1 FROM memberships n WHERE n.customer_id = m.customer_id AND n.item_id = m.item_id
+                               AND n.status <> 'cancelled' AND n.start_on > m.end_on)"
+        ))?;
+        let found = st.query_map(params![t, in7], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?;
+        for r in found {
+            let (mid, cid, phone, name, plan, end) = r?;
+            let end_d = Ymd::parse(&end).map(short_date).unwrap_or(end);
+            rows.push((
+                MessageKind::Renewal,
+                mid,
+                cid,
+                phone,
+                name,
+                format!("{plan} ends on {end_d}"),
+            ));
+        }
+    }
+    {
+        let mut st = conn.prepare(&format!(
+            "SELECT a.id, c.id, c.phone_e164, c.name, a.starts_at FROM appointments a JOIN customers c ON c.id = a.customer_id
+             WHERE a.status = 'booked' AND a.starts_at >= ?1 AND a.starts_at < ?2 AND {ok_customer}"
+        ))?;
+        let found = st.query_map(params![tm_from, tm_from + 86_400], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })?;
+        for r in found {
+            let (aid, cid, phone, name, at) = r?;
+            rows.push((
+                MessageKind::Appointment,
+                aid,
+                cid,
+                phone,
+                name,
+                format!("{} at {}", short_date(tomorrow), dates::ist_time(at)),
+            ));
+        }
+    }
+    for (kind, col) in [
+        (MessageKind::Followup, "follow_up_on"),
+        (MessageKind::Alteration, "alteration_due"),
+    ] {
+        let mut st = conn.prepare(&format!(
+            "SELECT i.id, c.id, c.phone_e164, c.name FROM invoice_extras x JOIN invoices i ON i.id = x.invoice_id
+             JOIN customers c ON c.id = i.customer_id
+             WHERE x.{col} = ?1 AND i.status = 'final' AND {ok_customer}"
+        ))?;
+        let found = st.query_map([&t], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        for r in found {
+            let (iid, cid, phone, name) = r?;
+            rows.push((kind, iid, cid, phone, name, String::new()));
+        }
+    }
+    let mut n = 0;
+    for (kind, ref_id, cid, phone, name, detail) in rows {
+        let exists = conn
+            .query_row(
+                "SELECT 1 FROM messages WHERE kind = ?1 AND ref_id = ?2 AND due_on = ?3",
+                params![kind.as_str(), ref_id, t],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if exists {
+            continue;
+        }
+        let body = messaging::reminder_text(kind, &name, business, &detail);
+        let p = vec![name.clone(), business.to_string(), detail];
+        let id = queue_message(conn, Some(cid), &phone, kind, &body, &p, None, None, today)?;
+        conn.execute(
+            "UPDATE messages SET ref_id = ?2 WHERE id = ?1",
+            params![id, ref_id],
+        )?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 /// At most one win-back per customer per `gap` days: anything sent, failed,
@@ -947,6 +1069,21 @@ fn recovered(
         }
     }
     Ok((rows.len() as i64, back, revenue))
+}
+
+/// Win-backs sent in [from, to): (sent, came back, revenue recovered).
+pub(crate) fn recovered_between(
+    conn: &Connection,
+    from: Ymd,
+    to: Ymd,
+    s: &RetentionSettings,
+) -> AppResult<(i64, i64, i64)> {
+    recovered(
+        conn,
+        from,
+        to,
+        s.winback_offer.as_ref().map_or(14, |o| o.validity_days),
+    )
 }
 
 pub(crate) fn weekly_report(core: &Core, conn: &Connection, today: Ymd) -> AppResult<WeeklyReport> {
@@ -1118,6 +1255,8 @@ pub struct CloudSetup {
     pub template_anniversary: String,
     #[serde(default)]
     pub template_report: String,
+    #[serde(default)]
+    pub template_reminder: String,
     /// Empty = keep the saved token.
     #[serde(default)]
     pub token: String,
@@ -1429,7 +1568,8 @@ impl Core {
                 "winback" => &cfg.template_winback,
                 "birthday" => &cfg.template_birthday,
                 "anniversary" => &cfg.template_anniversary,
-                _ => &cfg.template_report,
+                "report" => &cfg.template_report,
+                _ => &cfg.template_reminder,
             };
             let ps: Vec<String> = serde_json::from_str(&params_json).unwrap_or_default();
             let outcome = if template.is_empty() {
@@ -1636,8 +1776,9 @@ impl Core {
                 ));
             }
         }
-        if !setup.template_report.is_empty()
-            && !messaging::valid_template_name(&setup.template_report)
+        if [&setup.template_report, &setup.template_reminder]
+            .iter()
+            .any(|t| !t.is_empty() && !messaging::valid_template_name(t))
         {
             return Err(AppError::validation(
                 "Template names use small letters, numbers and _ only (as in WhatsApp Manager).",
@@ -1703,6 +1844,7 @@ impl Core {
             template_birthday: setup.template_birthday,
             template_anniversary: setup.template_anniversary,
             template_report: setup.template_report,
+            template_reminder: setup.template_reminder,
             token_hint: hint,
             paused_reason: None,
         };

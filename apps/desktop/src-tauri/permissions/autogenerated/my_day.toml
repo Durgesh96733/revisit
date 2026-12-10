@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-my-day"
+description = "Enables the my_day command without any pre-configured scope."
+commands.allow = ["my_day"]
+
+[[permission]]
+identifier = "deny-my-day"
+description = "Denies the my_day command without any pre-configured scope."
+commands.deny = ["my_day"]

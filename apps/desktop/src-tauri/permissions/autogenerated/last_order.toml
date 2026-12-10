@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-last-order"
+description = "Enables the last_order command without any pre-configured scope."
+commands.allow = ["last_order"]
+
+[[permission]]
+identifier = "deny-last-order"
+description = "Denies the last_order command without any pre-configured scope."
+commands.deny = ["last_order"]

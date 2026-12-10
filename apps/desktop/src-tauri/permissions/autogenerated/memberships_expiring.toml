@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-memberships-expiring"
+description = "Enables the memberships_expiring command without any pre-configured scope."
+commands.allow = ["memberships_expiring"]
+
+[[permission]]
+identifier = "deny-memberships-expiring"
+description = "Denies the memberships_expiring command without any pre-configured scope."
+commands.deny = ["memberships_expiring"]

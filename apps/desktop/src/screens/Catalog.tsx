@@ -124,6 +124,7 @@ export function Catalog({ profile, role, intent }: { profile: Profile; role: Rol
               gst={gst}
               gstRegistered={gstRegistered}
               canMarkFree={role === "owner"}
+              services={items.filter((i) => i.type === "service" && i.active).map((i) => ({ id: i.id, name: i.name }))}
             />
           </div>
           {error && <p className="err" role="alert">{error}</p>}

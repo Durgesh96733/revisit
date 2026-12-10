@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-appointments-for-day"
+description = "Enables the appointments_for_day command without any pre-configured scope."
+commands.allow = ["appointments_for_day"]
+
+[[permission]]
+identifier = "deny-appointments-for-day"
+description = "Denies the appointments_for_day command without any pre-configured scope."
+commands.deny = ["appointments_for_day"]
