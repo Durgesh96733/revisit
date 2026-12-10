@@ -40,6 +40,6 @@ describe("messages queue (assisted send)", () => {
     render(<Messages canSendAll />);
     await screen.findByRole("button", { name: "Send on WhatsApp" });
     expect(document.querySelector("img[src=x]")).toBeNull();
-    expect(screen.getAllByText(new RegExp(HOSTILE.replace(/[()]/g, "\\$&"))).length).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain(HOSTILE);
   });
 });
