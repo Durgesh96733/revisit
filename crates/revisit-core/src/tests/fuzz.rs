@@ -320,7 +320,7 @@ proptest! {
     fn any_change_to_a_backup_file_is_refused(pos in any::<prop::sample::Index>(), bit in 0u8..8, cut in any::<bool>()) {
         let key = crate::auth::generate_recovery_key().unwrap();
         let key = key.as_str();
-        let salt = [7u8; 16];
+        let salt = crate::auth::random_bytes::<16>().unwrap();
         let k = crate::auth::derive_key(&crate::auth::normalize_recovery_key(key).unwrap(), &salt).unwrap();
         let good = backup::encode(b"SQLite format 3\0 pretend database", &k, &salt, "salon", 7, "manual").unwrap();
         prop_assert!(backup::decode(&good, key).is_ok());
