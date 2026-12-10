@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setup-clear-logo"
+description = "Enables the setup_clear_logo command without any pre-configured scope."
+commands.allow = ["setup_clear_logo"]
+
+[[permission]]
+identifier = "deny-setup-clear-logo"
+description = "Denies the setup_clear_logo command without any pre-configured scope."
+commands.deny = ["setup_clear_logo"]

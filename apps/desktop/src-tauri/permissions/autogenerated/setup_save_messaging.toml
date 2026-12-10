@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setup-save-messaging"
+description = "Enables the setup_save_messaging command without any pre-configured scope."
+commands.allow = ["setup_save_messaging"]
+
+[[permission]]
+identifier = "deny-setup-save-messaging"
+description = "Denies the setup_save_messaging command without any pre-configured scope."
+commands.deny = ["setup_save_messaging"]

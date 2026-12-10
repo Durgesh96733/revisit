@@ -111,7 +111,7 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
             <option value="staff">{t("role.staff")}</option>
             <option value="manager">{t("role.manager")}</option>
           </select>
-          <input className="input" type="password" placeholder={t("users.pin")} value={pin} maxLength={128} onChange={(e) => setPin(e.target.value)} required autoComplete="new-password" />
+          <input className="input" type="password" placeholder={role === "staff" ? t("users.pinStaff") : t("users.pinManager")} value={pin} maxLength={128} onChange={(e) => setPin(e.target.value)} required autoComplete="new-password" />
           <button className="btn-primary">{t("users.add")}</button>
         </form>
       </section>

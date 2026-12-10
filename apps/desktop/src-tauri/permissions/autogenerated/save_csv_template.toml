@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-csv-template"
+description = "Enables the save_csv_template command without any pre-configured scope."
+commands.allow = ["save_csv_template"]
+
+[[permission]]
+identifier = "deny-save-csv-template"
+description = "Denies the save_csv_template command without any pre-configured scope."
+commands.deny = ["save_csv_template"]

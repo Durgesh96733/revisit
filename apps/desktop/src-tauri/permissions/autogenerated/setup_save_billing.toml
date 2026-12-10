@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setup-save-billing"
+description = "Enables the setup_save_billing command without any pre-configured scope."
+commands.allow = ["setup_save_billing"]
+
+[[permission]]
+identifier = "deny-setup-save-billing"
+description = "Denies the setup_save_billing command without any pre-configured scope."
+commands.deny = ["setup_save_billing"]

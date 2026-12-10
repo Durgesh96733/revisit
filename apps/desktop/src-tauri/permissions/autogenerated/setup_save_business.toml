@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setup-save-business"
+description = "Enables the setup_save_business command without any pre-configured scope."
+commands.allow = ["setup_save_business"]
+
+[[permission]]
+identifier = "deny-setup-save-business"
+description = "Denies the setup_save_business command without any pre-configured scope."
+commands.deny = ["setup_save_business"]

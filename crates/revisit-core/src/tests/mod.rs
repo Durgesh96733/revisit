@@ -30,8 +30,49 @@ impl Fixture {
     }
 }
 
-/// Fully set-up app with owner signed in. Returns (core, recovery key).
+pub(crate) fn sample_item(name: &str, price_paise: i64) -> crate::catalog::ItemInput {
+    crate::catalog::ItemInput {
+        item_type: crate::catalog::ItemType::Service,
+        name: name.into(),
+        category: "Hair".into(),
+        price_paise,
+        is_free: false,
+        gst_rate_bp: 1800,
+        hsn_sac: None,
+        duration_min: Some(30),
+        validity_days: None,
+        sessions: None,
+        variants: vec![],
+        stock: None,
+    }
+}
+
+/// Wizard steps 1–3 (step 4 is optional).
+pub(crate) fn fill_draft(core: &Core) {
+    core.setup_save_items(vec![
+        sample_item("Haircut - Men", 25000),
+        sample_item("Beard Trim", 15000),
+    ])
+    .unwrap();
+    core.setup_save_business(crate::setup::BusinessDetails {
+        name: "Glow Salon".into(),
+        address: "MG Road, Pune".into(),
+        phone: "9822012345".into(),
+        invoice_prefix: "INV".into(),
+        gst_status: crate::setup::GstStatus::Unregistered,
+        gstin: None,
+        legal_name: None,
+        state_code: "27".into(),
+        fy_start_month: 4,
+    })
+    .unwrap();
+    core.setup_save_billing(crate::setup::BillingSettings::default())
+        .unwrap();
+}
+
+/// Fully set-up app with owner signed in. Returns the recovery key.
 fn setup_owner(core: &Core) -> String {
+    fill_draft(core);
     let ch = core
         .begin_owner_setup("Test Owner Durga", OWNER_PIN)
         .unwrap();
@@ -231,6 +272,7 @@ fn owner_setup_requires_recovery_confirmation_and_is_one_shot() {
     let f = Fixture::new();
     let core = f.open();
     assert!(!core.status().unwrap().setup_complete);
+    fill_draft(&core);
     let ch = core.begin_owner_setup("Owner", OWNER_PIN).unwrap();
     assert_eq!(ch.recovery_key.len(), 29);
     // Nothing is live before confirmation.
@@ -255,6 +297,7 @@ fn owner_setup_requires_recovery_confirmation_and_is_one_shot() {
 fn weak_owner_pin_is_rejected_at_setup() {
     let f = Fixture::new();
     let core = f.open();
+    fill_draft(&core);
     for weak in [
         "123456", "000000", "111111", "121212", "150890", "12345", "abc",
     ] {
@@ -368,7 +411,7 @@ fn lockout_after_five_failures_and_owner_is_told() {
     for _ in 0..4 {
         assert!(matches!(
             core.login(staff, "000001"),
-            Err(AppError::InvalidCredentials)
+            Err(AppError::InvalidCredentials(_))
         ));
     }
     assert!(matches!(
@@ -406,11 +449,11 @@ fn unknown_or_inactive_user_cannot_sign_in() {
     core.set_user_active(staff, false).unwrap();
     assert!(matches!(
         core.login(staff, STAFF_PIN),
-        Err(AppError::InvalidCredentials)
+        Err(AppError::InvalidCredentials(_))
     ));
     assert!(matches!(
         core.login(9999, STAFF_PIN),
-        Err(AppError::InvalidCredentials)
+        Err(AppError::InvalidCredentials(_))
     ));
 }
 
@@ -443,6 +486,75 @@ fn idle_session_expires() {
     core.force_idle_secs(0);
     assert!(core.status().unwrap().session.is_none());
     assert!(matches!(core.list_users(), Err(AppError::NotAuthenticated)));
+}
+
+#[test]
+fn staff_can_have_short_pins_but_managers_cannot() {
+    let f = Fixture::new();
+    let core = f.open();
+    setup_owner(&core);
+    core.reauth(OWNER_PIN).unwrap();
+    let s = core.create_user("Asha", Role::Staff, "4826").unwrap();
+    assert!(matches!(
+        core.create_user("Mo", Role::Manager, "4826"),
+        Err(AppError::Validation(_))
+    ));
+    for weak in [
+        "1234", "0000", "1111", "1212", "1990", "2024", "4321", "123",
+    ] {
+        assert!(
+            matches!(
+                core.create_user("X", Role::Staff, weak),
+                Err(AppError::Validation(_))
+            ),
+            "{weak}"
+        );
+    }
+    core.login(s.id, "4826").unwrap();
+}
+
+#[test]
+fn a_pin_typo_when_reconfirming_does_not_sign_you_out() {
+    let f = Fixture::new();
+    let core = f.open();
+    setup_owner(&core);
+    assert!(matches!(
+        core.reauth("000001"),
+        Err(AppError::InvalidCredentials(_))
+    ));
+    assert!(
+        core.status().unwrap().session.is_some(),
+        "typo must not end the session"
+    );
+    core.reauth(OWNER_PIN).unwrap();
+    core.create_user("Asha", Role::Staff, "4826").unwrap();
+    // Several wrong tries in a row do lock the account and end the session.
+    for _ in 0..4 {
+        let _ = core.reauth("000001");
+    }
+    assert!(matches!(core.reauth("000001"), Err(AppError::LockedOut(_))));
+    assert!(core.status().unwrap().session.is_none());
+}
+
+#[test]
+fn wrong_pin_message_warns_before_a_lock() {
+    let f = Fixture::new();
+    let core = f.open();
+    setup_owner(&core);
+    let oid = owner_id(&core);
+    core.logout();
+    let msgs: Vec<String> = (0..4)
+        .map(|_| core.login(oid, "000001").unwrap_err().to_string())
+        .collect();
+    assert_eq!(msgs[0], "That PIN is not correct.");
+    assert!(msgs[2].contains("2 more wrong tries"));
+    assert!(msgs[3].contains("1 more wrong try"));
+    assert!(core.login(oid, OWNER_PIN).is_ok()); // success resets the count
+    core.logout();
+    assert_eq!(
+        core.login(oid, "000001").unwrap_err().to_string(),
+        "That PIN is not correct."
+    );
 }
 
 #[test]
@@ -543,7 +655,10 @@ fn pin_policy() {
         " 583920",
     ];
     for p in bad {
-        assert!(auth::check_new_secret(p).is_err(), "should reject {p:?}");
+        assert!(
+            auth::check_new_secret(p, auth::MIN_PIN_PRIVILEGED).is_err(),
+            "should reject {p:?}"
+        );
     }
     let good = [
         "583920",
@@ -553,7 +668,10 @@ fn pin_policy() {
         "Chai@Counter#7",
     ];
     for p in good {
-        assert!(auth::check_new_secret(p).is_ok(), "should accept {p:?}");
+        assert!(
+            auth::check_new_secret(p, auth::MIN_PIN_PRIVILEGED).is_ok(),
+            "should accept {p:?}"
+        );
     }
 }
 
@@ -587,4 +705,249 @@ fn internal_errors_are_not_shown_to_ui() {
     let v = serde_json::to_value(&e).unwrap();
     assert_eq!(v["code"], "internal");
     assert!(!v["message"].as_str().unwrap().contains("secrets"));
+}
+
+// ------------------------------------------------------------ Phase 2: wizard
+
+#[test]
+fn owner_step_needs_earlier_steps() {
+    let f = Fixture::new();
+    let core = f.open();
+    assert!(matches!(
+        core.begin_owner_setup("Owner", OWNER_PIN),
+        Err(AppError::Validation(_))
+    ));
+    core.setup_save_items(vec![sample_item("Haircut", 25000)])
+        .unwrap();
+    assert!(matches!(
+        core.begin_owner_setup("Owner", OWNER_PIN),
+        Err(AppError::Validation(_))
+    ));
+}
+
+#[test]
+fn nothing_is_live_until_the_final_step() {
+    let f = Fixture::new();
+    let core = f.open();
+    fill_draft(&core);
+    core.setup_set_logo(&{
+        let img = image::RgbaImage::from_pixel(40, 40, image::Rgba([1, 2, 3, 255]));
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    })
+    .unwrap();
+    let count =
+        |sql: &str| core.with_conn(|c| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap());
+    assert_eq!(count("SELECT count(*) FROM items"), 0);
+    assert_eq!(
+        count("SELECT count(*) FROM settings WHERE key = 'business'"),
+        0
+    );
+    assert_eq!(count("SELECT count(*) FROM assets WHERE key = 'logo'"), 0);
+    assert!(!core.status().unwrap().setup_complete);
+
+    let ch = core.begin_owner_setup("Owner", OWNER_PIN).unwrap();
+    let norm = auth::normalize_recovery_key(&ch.recovery_key).unwrap();
+    core.complete_owner_setup(auth::recovery_group(&norm, ch.confirm_group - 1))
+        .unwrap();
+
+    assert_eq!(count("SELECT count(*) FROM items WHERE active = 1"), 2);
+    assert_eq!(
+        count("SELECT count(*) FROM settings WHERE key IN ('business','billing','messaging')"),
+        3
+    );
+    assert_eq!(count("SELECT count(*) FROM assets WHERE key = 'logo'"), 1);
+    assert_eq!(
+        count("SELECT count(*) FROM assets WHERE key = 'draft_logo'"),
+        0
+    );
+    assert_eq!(count("SELECT count(*) FROM setup_draft"), 0);
+    assert!(core.with_conn(|c| crate::audit::verify(c).unwrap()).ok);
+    // Wizard commands are closed once setup is done.
+    assert!(matches!(
+        core.setup_save_items(vec![sample_item("X", 100)]),
+        Err(AppError::AlreadySetUp)
+    ));
+    assert!(matches!(core.setup_draft(), Err(AppError::AlreadySetUp)));
+}
+
+#[test]
+fn a_tampered_draft_fails_setup_atomically() {
+    let f = Fixture::new();
+    let core = f.open();
+    fill_draft(&core);
+    let ch = core.begin_owner_setup("Owner", OWNER_PIN).unwrap();
+    // Someone edits the stored draft directly to add a zero-price item.
+    core.with_conn(|c| {
+        let mut d = crate::setup::load_draft(c).unwrap();
+        d.items.push(sample_item("Free haircut", 0));
+        crate::setup::store_draft(c, &d).unwrap();
+    });
+    let norm = auth::normalize_recovery_key(&ch.recovery_key).unwrap();
+    assert!(
+        core.complete_owner_setup(auth::recovery_group(&norm, ch.confirm_group - 1))
+            .is_err()
+    );
+    let users: i64 = core.with_conn(|c| {
+        c.query_row("SELECT count(*) FROM users", [], |r| r.get(0))
+            .unwrap()
+    });
+    let items: i64 = core.with_conn(|c| {
+        c.query_row("SELECT count(*) FROM items", [], |r| r.get(0))
+            .unwrap()
+    });
+    assert_eq!((users, items), (0, 0));
+    assert!(!core.status().unwrap().setup_complete);
+}
+
+#[test]
+fn step_one_reports_errors_per_row() {
+    let f = Fixture::new();
+    let core = f.open();
+    let r = core.setup_save_items(vec![
+        sample_item("Good", 100),
+        sample_item("", 100),
+        sample_item("good", 200),
+        sample_item("Zero", 0),
+    ]);
+    match r {
+        Err(AppError::ItemFields(errs)) => {
+            assert_eq!(
+                errs.iter().map(|e| e.index).collect::<Vec<_>>(),
+                vec![1, 2, 3]
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(core.setup_draft().unwrap().0.items.is_empty());
+}
+
+// ------------------------------------------------------------ Phase 2: catalog
+
+fn ready() -> (Fixture, Core, i64, i64) {
+    let f = Fixture::new();
+    let core = f.open();
+    setup_owner(&core);
+    let (staff, mgr) = add_users(&core);
+    (f, core, staff, mgr)
+}
+
+#[test]
+fn staff_can_view_but_not_edit_catalog() {
+    let (_f, core, staff, _) = ready();
+    core.login(staff, STAFF_PIN).unwrap();
+    assert_eq!(core.catalog_list(true).unwrap().len(), 2);
+    let id = core.catalog_list(false).unwrap()[0].id;
+    assert!(matches!(
+        core.catalog_create(sample_item("Facial", 120000)),
+        Err(AppError::Forbidden)
+    ));
+    assert!(matches!(
+        core.catalog_update(id, sample_item("Haircut - Men", 1)),
+        Err(AppError::Forbidden)
+    ));
+    assert!(matches!(
+        core.catalog_set_active(id, false),
+        Err(AppError::Forbidden)
+    ));
+    assert!(matches!(
+        core.catalog_parse_import("Facial,service,1200", 1800),
+        Err(AppError::Forbidden)
+    ));
+    assert!(matches!(
+        core.catalog_import(vec![sample_item("Facial", 120000)]),
+        Err(AppError::Forbidden)
+    ));
+}
+
+#[test]
+fn manager_edits_catalog_but_cannot_make_free_items() {
+    let (_f, core, _, mgr) = ready();
+    core.login(mgr, MANAGER_PIN).unwrap();
+    core.catalog_create(sample_item("Facial", 120000)).unwrap();
+    let mut free = sample_item("Free consult", 0);
+    free.is_free = true;
+    assert!(matches!(
+        core.catalog_create(free.clone()),
+        Err(AppError::Fields(_))
+    ));
+    core.login(owner_id(&core), OWNER_PIN).unwrap();
+    core.catalog_create(free).unwrap();
+}
+
+#[test]
+fn price_changes_are_audited_with_old_and_new() {
+    let (_f, core, _, mgr) = ready();
+    core.login(mgr, MANAGER_PIN).unwrap();
+    let item = core
+        .catalog_list(false)
+        .unwrap()
+        .into_iter()
+        .find(|i| i.input.name == "Beard Trim")
+        .unwrap();
+    let mut changed = item.input.clone();
+    changed.price_paise = 18000;
+    core.catalog_update(item.id, changed).unwrap();
+    let details: String = core.with_conn(|c| {
+        c.query_row(
+            "SELECT details_json FROM audit_log WHERE action = 'item.price_changed'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    let v: serde_json::Value = serde_json::from_str(&details).unwrap();
+    assert_eq!(
+        (v["price_paise_old"].as_i64(), v["price_paise_new"].as_i64()),
+        (Some(15000), Some(18000))
+    );
+}
+
+#[test]
+fn names_stay_unique_among_active_items_and_items_are_never_deleted() {
+    let (_f, core, _, _) = ready();
+    core.login(owner_id(&core), OWNER_PIN).unwrap();
+    assert!(
+        core.catalog_create(sample_item("haircut - men", 100))
+            .is_err()
+    );
+    let id = core
+        .catalog_list(false)
+        .unwrap()
+        .into_iter()
+        .find(|i| i.input.name == "Haircut - Men")
+        .unwrap()
+        .id;
+    core.catalog_set_active(id, false).unwrap();
+    core.catalog_create(sample_item("Haircut - Men", 30000))
+        .unwrap(); // re-use name after deactivation
+    assert!(core.catalog_set_active(id, true).is_err()); // would clash
+    assert!(
+        core.with_conn(|c| c.execute("DELETE FROM items WHERE id = ?1", [id]))
+            .is_err()
+    );
+}
+
+#[test]
+fn bad_import_rows_are_reported_not_imported() {
+    let (_f, core, _, mgr) = ready();
+    core.login(mgr, MANAGER_PIN).unwrap();
+    let p = core
+        .catalog_parse_import("name,type,price\nFacial,service,1200\nBeard Trim,service,150\n@SUM(1),service,1\nSpa,service,free\n", 1800)
+        .unwrap();
+    assert_eq!(p.valid.len(), 1);
+    assert_eq!(
+        p.errors.iter().map(|e| e.row).collect::<Vec<_>>(),
+        vec![3, 4, 5]
+    );
+    assert_eq!(core.catalog_import(p.valid).unwrap(), 1);
+    assert_eq!(core.catalog_list(false).unwrap().len(), 3);
+    // Import re-validates: a forged zero-price row is refused.
+    assert!(matches!(
+        core.catalog_import(vec![sample_item("Hack", 0)]),
+        Err(AppError::ItemFields(_))
+    ));
 }

@@ -7,11 +7,14 @@ pub mod app;
 pub mod audit;
 pub mod auth;
 pub mod business;
+pub mod catalog;
 pub mod db;
 pub mod error;
 pub mod fsutil;
+pub mod gst;
 pub mod keystore;
 pub mod roles;
+pub mod setup;
 
 pub use app::Core;
 pub use business::BusinessType;

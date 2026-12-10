@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-catalog-parse-import"
+description = "Enables the catalog_parse_import command without any pre-configured scope."
+commands.allow = ["catalog_parse_import"]
+
+[[permission]]
+identifier = "deny-catalog-parse-import"
+description = "Denies the catalog_parse_import command without any pre-configured scope."
+commands.deny = ["catalog_parse_import"]

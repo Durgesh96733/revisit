@@ -20,7 +20,70 @@ export interface OwnerSetupChallenge { recovery_key: string; confirm_group: numb
 export interface LoginResult { session: SessionInfo; lockouts_since_last_owner_login: number }
 export interface AuditReport { ok: boolean; entries_checked: number; broken_at: number | null; reason: string | null }
 
-export interface ApiError { code: string; message: string }
+export type ItemType = "product" | "service" | "membership";
+export interface ItemInput {
+  type: ItemType;
+  name: string;
+  category: string;
+  pricePaise: number;
+  isFree: boolean;
+  gstRateBp: number;
+  hsnSac: string | null;
+  durationMin: number | null;
+  validityDays: number | null;
+  sessions: number | null;
+  variants: string[];
+  stock: number | null;
+}
+export interface Item extends ItemInput { id: number; active: boolean }
+export interface FieldError { field: string; message: string }
+export interface IndexedErrors { index: number; errors: FieldError[] }
+export interface RowError { row: number; messages: string[] }
+export interface ImportPreview { valid: ItemInput[]; errors: RowError[]; total_rows: number }
+
+export type GstStatus = "unregistered" | "regular" | "composition";
+export interface BusinessDetails {
+  name: string;
+  address: string;
+  phone: string;
+  invoicePrefix: string;
+  gstStatus: GstStatus;
+  gstin: string | null;
+  legalName: string | null;
+  stateCode: string;
+  fyStartMonth: number;
+}
+export type PaymentMode = "cash" | "upi" | "card" | "other";
+export interface BillingSettings {
+  paymentModes: PaymentMode[];
+  upiId: string | null;
+  footer: string;
+  roundToRupee: boolean;
+  paperWidthMm: number;
+}
+export interface MessagingSettings {
+  mode: "assisted" | "automatic";
+  ownerWhatsapp: string | null;
+  quietStartMin: number;
+  quietEndMin: number;
+}
+export interface SetupDraft {
+  items: ItemInput[];
+  business: BusinessDetails | null;
+  billing: BillingSettings | null;
+  messaging: MessagingSettings | null;
+}
+export interface GstMeta {
+  config: { version: string; checked_on: string; current_rates_bp: number[]; legacy_rates_bp: number[] };
+  states: { code: string; name: string }[];
+}
+
+export interface ApiError {
+  code: string;
+  message: string;
+  fields?: FieldError[];
+  items?: IndexedErrors[];
+}
 
 export function isApiError(e: unknown): e is ApiError {
   return typeof e === "object" && e !== null && "code" in e && "message" in e;
@@ -47,4 +110,34 @@ export const api = {
   setUserActive: (userId: number, active: boolean) => invoke<void>("set_user_active", { userId, active }),
   setIdleTimeout: (secs: number) => invoke<void>("set_idle_timeout", { secs }),
   verifyAuditLog: () => invoke<AuditReport>("verify_audit_log"),
+
+  setupDraft: () => invoke<{ draft: SetupDraft; logo: string | null }>("setup_draft"),
+  setupSaveItems: (items: ItemInput[]) => invoke<void>("setup_save_items", { items }),
+  setupSaveBusiness: (business: BusinessDetails) => invoke<BusinessDetails>("setup_save_business", { business }),
+  setupSaveBilling: (billing: BillingSettings) => invoke<BillingSettings>("setup_save_billing", { billing }),
+  setupSaveMessaging: (messaging: MessagingSettings) => invoke<MessagingSettings>("setup_save_messaging", { messaging }),
+  setupParseImport: (text: string, currentNames: string[], defaultGstBp: number) =>
+    invoke<ImportPreview>("setup_parse_import", { text, currentNames, defaultGstBp }),
+  setupImportCsvFile: (currentNames: string[], defaultGstBp: number) =>
+    invoke<ImportPreview | null>("setup_import_csv_file", { currentNames, defaultGstBp }),
+  setupPickLogo: () => invoke<string | null>("setup_pick_logo"),
+  setupClearLogo: () => invoke<void>("setup_clear_logo"),
+  saveCsvTemplate: () => invoke<boolean>("save_csv_template"),
+  gstMeta: () => invoke<GstMeta>("gst_meta"),
+
+  catalogList: (includeInactive: boolean) => invoke<Item[]>("catalog_list", { includeInactive }),
+  catalogCreate: (item: ItemInput) => invoke<Item>("catalog_create", { item }),
+  catalogUpdate: (id: number, item: ItemInput) => invoke<Item>("catalog_update", { id, item }),
+  catalogSetActive: (id: number, active: boolean) => invoke<void>("catalog_set_active", { id, active }),
+  catalogParseImport: (text: string, defaultGstBp: number) => invoke<ImportPreview>("catalog_parse_import", { text, defaultGstBp }),
+  catalogImportCsvFile: (defaultGstBp: number) => invoke<ImportPreview | null>("catalog_import_csv_file", { defaultGstBp }),
+  catalogImport: (items: ItemInput[]) => invoke<number>("catalog_import", { items }),
+  businessDetails: () => invoke<BusinessDetails | null>("business_details"),
 };
+
+/** Field-level errors from an API error, keyed by field name. */
+export function fieldErrors(e: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (isApiError(e) && e.fields) for (const f of e.fields) out[f.field] ??= f.message;
+  return out;
+}

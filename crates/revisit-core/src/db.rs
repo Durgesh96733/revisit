@@ -61,11 +61,14 @@ pub fn open_encrypted(path: &Path, key: &DbKey) -> AppResult<Connection> {
 
 /// Embedded, ordered migrations. Never edit a released migration: the
 /// checksum of every applied migration is verified at startup.
-pub const MIGRATIONS: &[(i64, &str, &str)] = &[(
-    1,
-    "foundation",
-    include_str!("../migrations/0001_foundation.sql"),
-)];
+pub const MIGRATIONS: &[(i64, &str, &str)] = &[
+    (
+        1,
+        "foundation",
+        include_str!("../migrations/0001_foundation.sql"),
+    ),
+    (2, "catalog", include_str!("../migrations/0002_catalog.sql")),
+];
 
 /// Line endings are normalised so a checkout with CRLF (Git on Windows)
 /// produces the same checksum as one with LF. Otherwise a release built from

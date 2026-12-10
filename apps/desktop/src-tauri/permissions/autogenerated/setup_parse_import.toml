@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setup-parse-import"
+description = "Enables the setup_parse_import command without any pre-configured scope."
+commands.allow = ["setup_parse_import"]
+
+[[permission]]
+identifier = "deny-setup-parse-import"
+description = "Denies the setup_parse_import command without any pre-configured scope."
+commands.deny = ["setup_parse_import"]
