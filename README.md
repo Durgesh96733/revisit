@@ -12,7 +12,9 @@ Revisit notices when regulars stop coming and helps win them back.
 
 ## Download
 
-Pick your business and download only that installer. No admin rights needed.
+**Easiest:** open the download page, **https://durgesh96733.github.io/revisit/**, and click your business.
+
+Or pick your business below and download only that installer. No admin rights needed.
 
 | I run a… | Installer |
 |---|---|
@@ -62,7 +64,7 @@ crates/revisit-core     Rust backend core: encrypted DB, auth, roles, audit log 
 packages/core           Shared TypeScript domain logic (profiles now; pricing, tax, retention later)
 profiles/*.json         Per-business config: labels, defaults, catalog templates, modules
 scripts/                CI checks (security config, CSP browser test, profiles)
-docs/                   User guides (Phase 6)
+docs/                   Download page (docs/index.html, served by GitHub Pages); user guides (Phase 6)
 .github/workflows       CI, CodeQL, secret scanning, release
 ```
 
