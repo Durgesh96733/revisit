@@ -4,12 +4,14 @@ Revisit is a Windows desktop app for cafés, salons, gyms, boutiques and clinics
 Staff bill customers at the counter; because every bill is linked to a customer,
 Revisit notices when regulars stop coming and helps win them back.
 
-> **Status: Phases 1–5b of 7 done.** Encrypted database, owner PIN + Recovery
-> Key, staff roles and audit log; setup wizard and catalog; billing with GST
-> invoices, credit notes and day end; the retention engine with WhatsApp
-> messaging; business modules (memberships, appointments, packages, stock,
-> follow-ups), reports and exports; and GST returns support (GSTR-1, 3B
-> helper, accountant pack). Backups, updates and code signing come in Phase 6.
+> **Status: all 7 build phases done; not yet released.** Encrypted
+> database, owner PIN + Recovery Key, staff roles and audit log; setup wizard
+> and catalog; billing with GST invoices, credit notes and day end; the
+> retention engine with WhatsApp messaging; business modules, reports and
+> exports; GST returns support; encrypted backups, restore and signed
+> updates; and a full security review ([SECURITY.md](SECURITY.md)). Before
+> the first public release: add a code-signing certificate and switch on the
+> GitHub settings in [docs/RELEASING.md](docs/RELEASING.md#before-the-first-public-release).
 > See [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
@@ -86,7 +88,7 @@ crates/revisit-core     Rust backend core: encrypted DB, auth, roles, audit log 
 packages/core           Shared TypeScript domain logic (profiles now; pricing, tax, retention later)
 profiles/*.json         Per-business config: labels, defaults, catalog templates, modules
 scripts/                CI checks (security config, CSP browser test, profiles)
-docs/                   Download page (docs/index.html, served by GitHub Pages), WhatsApp/compliance docs; user guides (Phase 6)
+docs/                   Download page (docs/index.html, served by GitHub Pages), WhatsApp/compliance docs, user guides, release guide
 .github/workflows       CI, CodeQL, secret scanning, release
 ```
 

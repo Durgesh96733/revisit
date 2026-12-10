@@ -955,6 +955,7 @@ fn bad_import_rows_are_reported_not_imported() {
 }
 mod backup;
 mod billing;
+mod fuzz;
 mod gst;
 mod modules;
 mod retention;

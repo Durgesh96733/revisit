@@ -92,8 +92,14 @@ for (const f of walk(join(root, "apps/desktop/src")).filter((f) => /\.(tsx?|jsx?
     [/document\.write/, "document.write"],
     [/window\.open\s*\(/, "window.open (use a validated Rust command)"],
     [/localStorage|sessionStorage|indexedDB/, "browser storage (all data lives in the encrypted DB)"],
+    [/\bhref\s*=/, "links (external links go through a validated Rust command)"],
+    [/\bsrcDoc\b|<iframe|<object|<embed/, "embedded documents"],
   ]) {
     if (re.test(src)) fail(`${f.replace(root, "")}: uses ${what}`);
+  }
+  // Images only from the logo, which Rust re-encodes and returns as a data: URL.
+  for (const m of src.matchAll(/\bsrc=\{([^}]*)\}/g)) {
+    if (!/^\s*(r\.)?logo\s*$/.test(m[1])) fail(`${f.replace(root, "")}: image source ${m[1].trim()} (only the processed logo may be shown)`);
   }
 }
 

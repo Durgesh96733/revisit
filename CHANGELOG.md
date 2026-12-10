@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Phase 7 — Security review
+- Restoring an older backup no longer turns back time: bill numbers already used, filed GST periods, the clock check, erased customers and opt-outs are all kept. Before restoring, you're told how many newer bills will be removed and must confirm.
+- Settings → Security → **Compare with a backup**: checks that no saved bill or activity-log entry has been changed or removed since that backup.
+- Names, notes and labels can no longer contain invisible characters (used to make two items or people look identical). Hindi and other Indian scripts are unaffected.
+- Every place that takes outside text or files is now fuzz-tested; more screens are tested against hostile names.
+- Small hardening: DLL search order, CI bans links and frames in the interface, a random id per shop's data.
+- Final SECURITY.md, with known limitations and what to do before the first public release.
+
 ### Phase 6 — Backups, restore, updates, signing, docs
 - Encrypted backups (Recovery Key protected): daily to a folder you choose (USB or OneDrive), last 30 kept, "Back up now", and a reminder when there's no backup for 3 days.
 - Restore on a new computer from the first screen, or from Settings; shows what's in the backup before replacing anything and keeps the old data as a rollback copy.

@@ -113,7 +113,7 @@ pub struct Core {
 
 fn clean_name(name: &str) -> AppResult<String> {
     let n = name.trim();
-    if n.is_empty() || n.chars().count() > 60 || n.chars().any(|c| c.is_control()) {
+    if n.is_empty() || n.chars().count() > 60 || n.chars().any(crate::text::hidden) {
         return Err(AppError::validation("Enter a name of 1 to 60 characters."));
     }
     Ok(n.to_string())
@@ -170,6 +170,12 @@ impl Core {
             }
             Some(s) if s == business_type.as_str() => {}
             Some(_) => return Err(AppError::BusinessTypeMismatch),
+        }
+        // A random id for this shop's data, carried in its backups, so a
+        // restore can tell "an older copy of this shop" from someone else's.
+        if db::get_setting(&conn, "shop_id")?.is_none() {
+            let id = hex::encode(crate::auth::random_bytes::<16>()?);
+            db::set_setting(&conn, "shop_id", &id)?;
         }
 
         let idle = db::get_setting(&conn, "idle_timeout_secs")?

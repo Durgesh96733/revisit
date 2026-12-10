@@ -736,7 +736,7 @@ impl Core {
         let note: String = note
             .trim()
             .chars()
-            .filter(|c| !c.is_control())
+            .filter(|c| !crate::text::hidden(*c))
             .take(120)
             .collect();
         if note.chars().count() < 3 {

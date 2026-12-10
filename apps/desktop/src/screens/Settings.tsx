@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { useReauth } from "../components/Reauth";
 import { TaxSection } from "./TaxSection";
 import { BackupSection } from "./BackupSection";
+import { CompareFlow } from "../components/Restore";
 import type { TaxOverview } from "../api";
 
 export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged: () => void }) {
@@ -18,6 +19,7 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
   const [note, setNote] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditReport | null>(null);
   const [bills, setBills] = useState<{ ok: boolean; checked: number; brokenAt: string | null } | null>(null);
+  const [comparing, setComparing] = useState(false);
 
   const run = (fn: () => Promise<void>) => {
     setError(null);
@@ -138,7 +140,9 @@ export function Settings({ idleSecs, onChanged }: { idleSecs: number; onChanged:
         <div className="flex flex-wrap gap-2">
           <button className="btn-ghost" onClick={() => run(async () => setAudit(await api.verifyAuditLog()))}>{t("security.verify")}</button>
           <button className="btn-ghost" onClick={() => run(async () => setBills(await api.verifyInvoices()))}>{t("security.verifyBills")}</button>
+          {!comparing && <button className="btn-ghost" onClick={() => setComparing(true)}>{t("compare.title")}</button>}
         </div>
+        {comparing && <CompareFlow onClose={() => setComparing(false)} />}
         {bills && (
           <p className={bills.ok ? "text-emerald-700" : "err"}>
             {bills.ok ? t("security.billsOk", { count: bills.checked }) : t("security.billsBad", { number: bills.brokenAt ?? "?" })}

@@ -110,6 +110,7 @@
     "allow-backup-set-retention",
     "allow-backup-pick-file",
     "allow-backup-inspect",
+    "allow-backup-compare",
     "allow-backup-restore",
     "allow-app-set-aside-unreadable",
     "allow-customer-duplicates",

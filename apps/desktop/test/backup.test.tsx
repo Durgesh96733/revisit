@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args: unknown }[] = [];
 let keyOk = true;
+let onlyHere = 0;
+let compareOk = true;
 let status = { folder: null as string | null, lastOkAt: null as number | null, lastError: null as string | null, overdue: true, retentionYears: 8 };
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -12,7 +14,11 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "backup_pick_file": return { name: "Revisit-Salon-backup-2026-12-09-2100-00.rvbk", bytes: 123456 };
       case "backup_inspect":
         if (!keyOk) throw { code: "validation", message: "Couldn't open this backup: the Recovery Key is wrong, or the file is damaged." };
-        return { createdAt: 0, createdDate: "09/12/2026 21:00", schemaVersion: 7, appVersion: "0.1.0", businessName: "<b>Glow</b>", bills: 120, customers: 45, lastBillDate: "2026-12-09" };
+        return { createdAt: 0, createdDate: "09/12/2026 21:00", schemaVersion: 7, appVersion: "0.1.0", businessName: "<b>Glow</b>", bills: 120, customers: 45, lastBillDate: "2026-12-09", billsOnlyHere: onlyHere, sameShop: true };
+      case "backup_compare":
+        return compareOk
+          ? { createdDate: "01/12/2026 21:00", sameShop: true, recordsChecked: 420, changed: 0, missing: 0, problems: [], ok: true }
+          : { createdDate: "01/12/2026 21:00", sameShop: true, recordsChecked: 420, changed: 1, missing: 0, problems: ["Bill <b>GLOW/26-27/00012</b> was changed."], ok: false };
       case "backup_restore": return {};
       case "backup_status": return status;
       case "backup_choose_folder":
@@ -27,10 +33,10 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
-import { RestoreFlow } from "../src/components/Restore";
+import { CompareFlow, RestoreFlow } from "../src/components/Restore";
 import { BackupSection } from "../src/screens/BackupSection";
 
-afterEach(() => { cleanup(); calls.length = 0; keyOk = true; });
+afterEach(() => { cleanup(); calls.length = 0; keyOk = true; onlyHere = 0; compareOk = true; });
 
 describe("backups", () => {
   it("restores only after showing what the backup holds", async () => {
@@ -75,5 +81,31 @@ describe("backups", () => {
     fireEvent.click(screen.getByText("Check for updates"));
     await screen.findByText("Version 0.2.0 is available (you have 0.1.0).");
     expect(calls.some((c) => c.cmd === "update_install")).toBe(false);
+  });
+
+  it("makes the owner confirm before an older backup removes newer bills", async () => {
+    onlyHere = 3;
+    render(<RestoreFlow replacing onDone={() => {}} onCancel={() => {}} />);
+    fireEvent.click(screen.getByText("Choose backup file"));
+    fireEvent.change(await screen.findByLabelText("Recovery Key"), { target: { value: "ABCD-EFGH-JKMN-PQRS-TVWX-Y234" } });
+    fireEvent.click(screen.getByText("Open backup"));
+    await screen.findByText(/3 bills on this computer were made after this backup/);
+    const restore = screen.getByText("Restore this backup") as HTMLButtonElement;
+    expect(restore.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("I understand"));
+    expect(restore.disabled).toBe(false);
+    expect(document.body.textContent).toContain("bill numbers already used");
+  });
+
+  it("compares with a backup and lists what changed, as text", async () => {
+    compareOk = false;
+    render(<CompareFlow onClose={() => {}} />);
+    fireEvent.click(screen.getByText("Choose backup file"));
+    fireEvent.change(await screen.findByLabelText("Recovery Key"), { target: { value: "ABCD-EFGH-JKMN-PQRS-TVWX-Y234" } });
+    fireEvent.click(screen.getByText("Compare"));
+    await screen.findByText(/1 changed, 0 missing/);
+    expect(document.body.textContent).toContain("Bill <b>GLOW/26-27/00012</b> was changed.");
+    expect(document.querySelector("b")).toBeNull();
+    expect(calls.some((c) => c.cmd === "backup_restore")).toBe(false);
   });
 });

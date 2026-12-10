@@ -221,7 +221,7 @@ pub fn check_new_secret(secret: &str, min_digits: usize) -> Result<(), String> {
             "A passphrase must be 10 to 128 characters (or use a {min_digits}–12 digit PIN)."
         ));
     }
-    if s.chars().any(|c| c.is_control()) {
+    if s.chars().any(crate::text::hidden) {
         return Err("The passphrase contains characters that aren't allowed.".into());
     }
     let first = s.chars().next().unwrap_or(' ');

@@ -130,6 +130,11 @@ patients' details.
 If Revisit ever says your data file is damaged, use the same **Restore from a
 backup** button on that screen. The damaged file is kept, not deleted.
 
+Restoring an **older** backup on the same computer removes bills made after
+it from Revisit. Revisit tells you how many first and asks you to confirm.
+Bill numbers already used are never given out again, and customers who were
+erased or said "stop" stay that way.
+
 ## Updates
 
 When a new version is out, the owner sees a note. Go to **Settings → Backups
@@ -147,6 +152,10 @@ updates.
 - **Forgot the owner PIN?** On the sign-in screen click **Owner forgot PIN?**
   and enter the Recovery Key.
 - Keep Windows updated and use a Windows password.
+- Once a month, plug in your backup drive and use **Settings → Security →
+  Compare with a backup** with an older backup. It confirms that no saved
+  bill or activity-log entry has been changed since. Keep that drive
+  unplugged the rest of the time.
 
 ## Uninstall
 

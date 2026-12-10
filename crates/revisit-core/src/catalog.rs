@@ -106,7 +106,7 @@ fn clean_text(
     min: usize,
     max: usize,
 ) -> Result<String, FieldError> {
-    if s.chars().any(|c| c.is_control()) {
+    if s.chars().any(crate::text::hidden) {
         return Err(fe(
             field,
             format!("{label} contains characters that aren't allowed."),
@@ -341,7 +341,7 @@ pub fn validate_item(input: &ItemInput, allow_free: bool) -> Result<ItemInput, V
 }
 
 pub fn name_key(name: &str) -> String {
-    name.to_lowercase()
+    crate::text::compare_key(name)
 }
 
 // ---------------------------------------------------------------- import

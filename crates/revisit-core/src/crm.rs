@@ -10,7 +10,7 @@ use crate::db::now_unix;
 use crate::error::{AppError, AppResult};
 use crate::retention::{self, Metrics, Status};
 use crate::roles::{Permission, Role};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -127,6 +127,63 @@ fn birthday_within_week(dob: Option<(u32, u32)>, today: Ymd) -> bool {
         let day = dates::from_days(dates::to_days(today) + i);
         retention::occasion_in_year(d, m, day.y) == Some(day)
     })
+}
+
+/// Remove a customer's personal data, keeping the record (bills point to
+/// it). Shared by "Erase customer" and by restore (an erase made after a
+/// backup must not be undone by restoring it).
+pub(crate) fn erase_rows(
+    tx: &Connection,
+    id: i64,
+    user_id: Option<i64>,
+    now: i64,
+) -> AppResult<()> {
+    tx.execute(
+        "UPDATE customers SET name = ?2, phone_e164 = NULL, dob_day = NULL, dob_month = NULL, dob_year = NULL,
+                anniversary_day = NULL, anniversary_month = NULL, notes = '', marketing_consent = 0, gstin = NULL, gst_name = NULL, gst_address = NULL,
+                opted_out_at = COALESCE(opted_out_at, ?3), erased_at = ?3, updated_at = ?3 WHERE id = ?1",
+        params![id, format!("Erased customer #{id}"), now],
+    )?;
+    tx.execute(
+        "INSERT INTO consent_events (customer_id, consent, source, user_id, at) VALUES (?1, 0, 'erase', ?2, ?3)",
+        params![id, user_id, now],
+    )?;
+    tx.execute(
+        "UPDATE messages SET status = 'cancelled' WHERE customer_id = ?1 AND status IN ('queued', 'opened')",
+        [id],
+    )?;
+    tx.execute(
+        "UPDATE messages SET body = '(erased)', to_e164 = NULL, params_json = '[]' WHERE customer_id = ?1",
+        [id],
+    )?;
+    tx.execute(
+        "UPDATE offers SET voided_at = ?2 WHERE customer_id = ?1 AND redeemed_invoice_id IS NULL AND voided_at IS NULL",
+        params![id, now],
+    )?;
+    Ok(())
+}
+
+/// Record an opt-out (no staff member when it comes from restore).
+pub(crate) fn opt_out_rows(
+    tx: &Connection,
+    id: i64,
+    user_id: Option<i64>,
+    now: i64,
+) -> AppResult<()> {
+    tx.execute(
+        "UPDATE customers SET marketing_consent = 0, opted_out_at = ?2, updated_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )?;
+    tx.execute(
+        "INSERT INTO consent_events (customer_id, consent, source, user_id, at) VALUES (?1, 0, 'opt_out', ?2, ?3)",
+        params![id, user_id, now],
+    )?;
+    tx.execute(
+        "UPDATE messages SET status = 'cancelled', error = 'Customer opted out'
+         WHERE customer_id = ?1 AND category = 'marketing' AND status IN ('queued', 'opened', 'failed')",
+        [id],
+    )?;
+    Ok(())
 }
 
 impl Core {
@@ -417,7 +474,8 @@ impl Core {
         };
         let mut errs = customers::validate(&input, today).err().unwrap_or_default();
         let notes: String = e.notes.trim().to_string();
-        if notes.chars().count() > 500 || notes.chars().any(|c| c.is_control() && c != '\n') {
+        if notes.chars().count() > 500 || notes.chars().any(|c| crate::text::hidden(c) && c != '\n')
+        {
             errs.push(crate::catalog::FieldError {
                 field: "notes",
                 message: "Notes can be up to 500 characters.".into(),
@@ -504,19 +562,7 @@ impl Core {
                 params![id, CONSENT_VERSION, me.user_id, now],
             )?;
         } else {
-            tx.execute(
-                "UPDATE customers SET marketing_consent = 0, opted_out_at = ?2, updated_at = ?2 WHERE id = ?1",
-                params![id, now],
-            )?;
-            tx.execute(
-                "INSERT INTO consent_events (customer_id, consent, source, user_id, at) VALUES (?1, 0, 'opt_out', ?2, ?3)",
-                params![id, me.user_id, now],
-            )?;
-            tx.execute(
-                "UPDATE messages SET status = 'cancelled', error = 'Customer opted out'
-                 WHERE customer_id = ?1 AND category = 'marketing' AND status IN ('queued', 'opened', 'failed')",
-                [id],
-            )?;
+            opt_out_rows(&tx, id, Some(me.user_id), now)?;
         }
         audit::append(
             &tx,
@@ -552,28 +598,7 @@ impl Core {
         if !exists {
             return Err(AppError::validation("Customer not found."));
         }
-        tx.execute(
-            "UPDATE customers SET name = ?2, phone_e164 = NULL, dob_day = NULL, dob_month = NULL, dob_year = NULL,
-                    anniversary_day = NULL, anniversary_month = NULL, notes = '', marketing_consent = 0, gstin = NULL, gst_name = NULL, gst_address = NULL,
-                    opted_out_at = COALESCE(opted_out_at, ?3), erased_at = ?3, updated_at = ?3 WHERE id = ?1",
-            params![id, format!("Erased customer #{id}"), now],
-        )?;
-        tx.execute(
-            "INSERT INTO consent_events (customer_id, consent, source, user_id, at) VALUES (?1, 0, 'erase', ?2, ?3)",
-            params![id, me.user_id, now],
-        )?;
-        tx.execute(
-            "UPDATE messages SET status = 'cancelled' WHERE customer_id = ?1 AND status IN ('queued', 'opened')",
-            [id],
-        )?;
-        tx.execute(
-            "UPDATE messages SET body = '(erased)', to_e164 = NULL, params_json = '[]' WHERE customer_id = ?1",
-            [id],
-        )?;
-        tx.execute(
-            "UPDATE offers SET voided_at = ?2 WHERE customer_id = ?1 AND redeemed_invoice_id IS NULL AND voided_at IS NULL",
-            params![id, now],
-        )?;
+        erase_rows(&tx, id, Some(me.user_id), now)?;
         audit::append(
             &tx,
             Some(me.user_id),

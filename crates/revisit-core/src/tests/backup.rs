@@ -448,3 +448,177 @@ fn owner_merges_duplicate_customers_without_touching_bills() {
         1
     );
 }
+
+fn customer(core: &Core, phone: &str, name: &str) -> i64 {
+    core.customer_create(crate::customers::CustomerInput {
+        phone: phone.into(),
+        name: name.into(),
+        dob_day: None,
+        dob_month: None,
+        dob_year: None,
+        anniversary_day: None,
+        anniversary_month: None,
+        marketing_consent: true,
+    })
+    .unwrap()
+    .id
+}
+
+/// Phase 7: restoring an older backup must not reuse bill numbers, reopen
+/// filed GST periods, allow backdating, or undo erasures and opt-outs.
+#[test]
+fn restoring_an_older_backup_keeps_what_must_not_go_back_in_time() {
+    let folder = TempDir::new().unwrap();
+    let a = Fixture::new();
+    let (core, rk) = shop(&a, folder.path());
+    let asha = customer(&core, "9123456780", "Asha");
+    let ravi = customer(&core, "9123456781", "Ravi");
+    let file = std::fs::read(folder.path().join(core.backup_now().unwrap())).unwrap();
+
+    // After the backup: two more bills, an erase, an opt-out, a filed period.
+    bill(&core);
+    bill(&core);
+    core.reauth(OWNER_PIN).unwrap();
+    core.customer_erase(asha).unwrap();
+    core.customer_set_consent(ravi, false).unwrap();
+    let owner = owner_id(&core);
+    core.with_conn(|c| {
+        c.execute(
+            "INSERT INTO gst_filings (from_date, to_date, filed_by, filed_at) VALUES ('2026-01-01', '2026-01-31', ?1, 1)",
+            [owner],
+        )
+        .unwrap();
+        c.execute("UPDATE clock_guard SET last_seen = last_seen + 60", []).unwrap();
+    });
+    let clock = count(&core, "SELECT last_seen FROM clock_guard");
+    let last_number: String = core.with_conn(|c| {
+        c.query_row(
+            "SELECT number FROM invoices ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+
+    // The owner is told what will be lost before restoring.
+    let sum = core.backup_inspect(&file, &rk).unwrap();
+    assert!(sum.same_shop);
+    assert_eq!(sum.bills_only_here, 2);
+    core.backup_restore(&file, &rk).unwrap();
+    core.login(owner, OWNER_PIN).unwrap();
+
+    assert_eq!(count(&core, "SELECT COUNT(*) FROM invoices"), 2);
+    // The next bill continues after the last number ever given out.
+    bill(&core);
+    let next: String = core.with_conn(|c| {
+        c.query_row(
+            "SELECT number FROM invoices ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    let n = |s: &str| s.rsplit('/').next().unwrap().parse::<i64>().unwrap();
+    assert_eq!(n(&next), n(&last_number) + 1, "{last_number} then {next}");
+    // Filed period, clock, erase and opt-out all survived.
+    assert_eq!(count(&core, "SELECT COUNT(*) FROM gst_filings"), 1);
+    assert!(count(&core, "SELECT last_seen FROM clock_guard") >= clock);
+    assert_eq!(
+        count(
+            &core,
+            &format!(
+                "SELECT COUNT(*) FROM customers WHERE id = {asha} AND erased_at IS NOT NULL AND phone_e164 IS NULL"
+            )
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &core,
+            &format!("SELECT marketing_consent FROM customers WHERE id = {ravi}")
+        ),
+        0
+    );
+    let detail: String = core.with_conn(|c| {
+        c.query_row(
+            "SELECT details_json FROM audit_log WHERE action = 'backup.restored'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert!(detail.contains("\"bills_removed\":2"), "{detail}");
+    assert!(core.verify_audit_log().unwrap().ok);
+    assert!(core.verify_invoices().unwrap().ok);
+
+    // Someone else's backup isn't "this shop", and nothing of theirs is
+    // matched by id.
+    let other = Fixture::new();
+    let other_folder = TempDir::new().unwrap();
+    let (oc, ork) = shop(&other, other_folder.path());
+    let ofile = std::fs::read(other_folder.path().join(oc.backup_now().unwrap())).unwrap();
+    core.reauth(OWNER_PIN).unwrap();
+    let s2 = core.backup_inspect(&ofile, &ork).unwrap();
+    assert!(!s2.same_shop);
+    assert_eq!(s2.bills_only_here, 3);
+}
+
+/// Phase 7: someone with the database key rewrites an old bill and recomputes
+/// every hash. The in-app chain check can't see it; comparing with an
+/// earlier backup can.
+#[test]
+fn comparing_with_a_backup_finds_rewritten_history() {
+    let folder = TempDir::new().unwrap();
+    let a = Fixture::new();
+    let (core, rk) = shop(&a, folder.path());
+    let file = std::fs::read(folder.path().join(core.backup_now().unwrap())).unwrap();
+    bill(&core);
+    core.reauth(OWNER_PIN).unwrap();
+    let r = core.backup_compare(&file, &rk).unwrap();
+    assert!(r.ok && r.same_shop && r.records_checked > 5, "{r:?}");
+
+    // Simulate same-user malware: drop the triggers, edit the first bill's
+    // total and remove an old activity entry, then put the triggers back.
+    core.with_conn(|c| {
+        let triggers: Vec<(String, String)> = {
+            let mut st = c
+                .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('invoices', 'audit_log')")
+                .unwrap();
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+        };
+        for (n, _) in &triggers {
+            c.execute_batch(&format!("DROP TRIGGER \"{n}\";")).unwrap();
+        }
+        c.execute("UPDATE invoices SET created_at = created_at - 86400 WHERE id = (SELECT MIN(id) FROM invoices)", []).unwrap();
+        c.execute("DELETE FROM audit_log WHERE id = 2", []).unwrap();
+        for (_, sql) in &triggers {
+            c.execute_batch(&format!("{sql};")).unwrap();
+        }
+    });
+    let r = core.backup_compare(&file, &rk).unwrap();
+    assert!(!r.ok);
+    assert_eq!((r.changed, r.missing), (1, 1), "{r:?}");
+    assert!(
+        r.problems
+            .iter()
+            .any(|p| p.starts_with("Bill ") && p.ends_with("was changed.")),
+        "{:?}",
+        r.problems
+    );
+    assert!(
+        r.problems
+            .iter()
+            .any(|p| p == "Activity log entry #2 is missing."),
+        "{:?}",
+        r.problems
+    );
+
+    // Staff can't run it.
+    core.lock_now("test");
+    let (staff, _) = {
+        core.login(owner_id(&core), OWNER_PIN).unwrap();
+        add_users(&core)
+    };
+    core.login(staff, STAFF_PIN).unwrap();
+    assert!(core.backup_compare(&file, &rk).is_err());
+}
