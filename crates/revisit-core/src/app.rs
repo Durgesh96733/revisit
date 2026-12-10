@@ -86,7 +86,7 @@ struct PendingOwner {
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     session: Option<Session>,
     pending_owner: Option<PendingOwner>,
     /// Monotonic lockouts so moving the Windows clock forward can't end one early.
@@ -168,10 +168,10 @@ impl Core {
         })
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
-    fn st(&self) -> std::sync::MutexGuard<'_, State> {
+    pub(crate) fn st(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -410,7 +410,7 @@ impl Core {
 
     /// Check a user's PIN with lockout accounting and auditing. Does not
     /// touch the session. Returns the user's name and role on success.
-    fn verify_user_secret(
+    pub(crate) fn verify_user_secret(
         &self,
         st: &mut State,
         user_id: i64,

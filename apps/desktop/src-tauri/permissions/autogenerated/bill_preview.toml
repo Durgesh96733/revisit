@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bill-preview"
+description = "Enables the bill_preview command without any pre-configured scope."
+commands.allow = ["bill_preview"]
+
+[[permission]]
+identifier = "deny-bill-preview"
+description = "Denies the bill_preview command without any pre-configured scope."
+commands.deny = ["bill_preview"]

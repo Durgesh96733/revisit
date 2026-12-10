@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-receipt"
+description = "Enables the receipt command without any pre-configured scope."
+commands.allow = ["receipt"]
+
+[[permission]]
+identifier = "deny-receipt"
+description = "Denies the receipt command without any pre-configured scope."
+commands.deny = ["receipt"]

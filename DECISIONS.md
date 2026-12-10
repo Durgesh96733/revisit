@@ -177,3 +177,63 @@ Kept as is, because they protect real data and cost little:
 - Re-entering the PIN for staff management, security settings and exports (owner screens only, once per 5 minutes).
 - GSTIN check-digit validation (catches typos that would make bills invalid).
 - Windows' "unknown publisher" warning goes away once installers are signed (Phase 6); until then the download page explains the two clicks needed.
+
+## Phase 3 — Billing
+
+**D39. Prices include GST by default.** Most small shops quote what the
+customer pays. The owner can switch to "GST added on top" (common in cafés).
+Tax is worked out per line from the inclusive price, so the printed total
+always equals the shelf price.
+
+**D40. One rounding rule.** Half-up to the paisa, per line. A bill-level
+discount (loyalty reward) is shared across lines by largest remainder, so
+line amounts always add up to the bill. CGST and SGST are half each; any odd
+paisa goes to CGST. The bill total is rounded to the nearest rupee only if
+the owner leaves "round bills" on (default), shown as "Round off".
+
+**D41. Intra-state supply only (CGST + SGST).** Small counter businesses sell
+to walk-in customers in their own state. IGST, B2B invoices with the buyer's
+GSTIN and place of supply arrive with the GST work in Phase 5b; the data
+model already has the columns.
+
+**D42. Credit and part payment ("pay later") are not in this phase.** A bill
+is saved only when payments add up exactly to the total. Dues need their own
+reminders and reports and would otherwise be a quiet way to hide sales.
+
+**D43. Rewards are earned, not given.** A loyalty reward never needs a
+manager PIN and doesn't count towards the cashier's discount limit, but it is
+only available when the app offers it (the right visit, not used before), and
+cancelling the bill gives it back.
+
+**D44. Visits: one per customer per day,** from saved bills only. A second
+bill the same day counts as the same visit (the counter says so). An
+optional minimum bill amount stops ₹10 bills farming visits.
+
+**D45. Number format `PREFIX/YY-YY/NNNN`** (e.g. `GLOW/26-27/0001`), one
+series per financial year; credit notes use their own `CN/` series. Numbers
+restart each financial year as GST allows.
+
+**D46. No PDF library.** Bills print from the window at 58 or 80 mm. "Save as
+PDF" uses the "Microsoft Print to PDF" printer that ships with Windows. Fewer
+dependencies, nothing new to parse untrusted data. Silent printing to a
+default printer (no dialog) is deferred: it needs a printer-selection screen
+and a Windows-only printing path.
+
+**D47. UPI QR on screen, not on the receipt.** The QR is shown at the counter
+when UPI is chosen, with the amount filled in, so the customer can pay before
+the bill is saved. A QR on a receipt that is already paid only invites double
+payment.
+
+**D48. Cash refunds default to how the customer paid.** When a bill is
+cancelled the refund mode starts as the bill's payment mode, and can be
+changed.
+
+**D49. An unfinished bill survives auto-lock** for the same person, in memory
+only (closing the app forgets it). Losing a half-made bill because the
+counter was quiet for 5 minutes would push owners to switch auto-lock off.
+
+**D50. "Top 10" badge only once there are 50 paying customers,** otherwise
+everyone is "top 10" in the first week.
+
+**D51. Customer phone masked on printouts** (last 4 digits) so a receipt left
+on the counter doesn't leak the number.

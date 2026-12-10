@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bill-cancel"
+description = "Enables the bill_cancel command without any pre-configured scope."
+commands.allow = ["bill_cancel"]
+
+[[permission]]
+identifier = "deny-bill-cancel"
+description = "Denies the bill_cancel command without any pre-configured scope."
+commands.deny = ["bill_cancel"]

@@ -951,3 +951,4 @@ fn bad_import_rows_are_reported_not_imported() {
         Err(AppError::ItemFields(_))
     ));
 }
+mod billing;

@@ -68,6 +68,7 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         include_str!("../migrations/0001_foundation.sql"),
     ),
     (2, "catalog", include_str!("../migrations/0002_catalog.sql")),
+    (3, "billing", include_str!("../migrations/0003_billing.sql")),
 ];
 
 /// Line endings are normalised so a checkout with CRLF (Git on Windows)

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bills-for-day"
+description = "Enables the bills_for_day command without any pre-configured scope."
+commands.allow = ["bills_for_day"]
+
+[[permission]]
+identifier = "deny-bills-for-day"
+description = "Denies the bills_for_day command without any pre-configured scope."
+commands.deny = ["bills_for_day"]
