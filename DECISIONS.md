@@ -453,3 +453,76 @@ it applies. Buyer/seller/line data are stored structured so it can be added.
 **D96. GST menu** shows while the business is GST-registered today. Returns
 for earlier registered periods after de-registering will be reachable from
 Reports in Phase 6.
+
+## Phase 6 — Backups, restore, updates, signing, docs
+
+**D97. Backup format:** magic `RVSTBKP1`, a JSON header (business type,
+schema version, app version, salt, nonce, reason) and the whole database
+encrypted with XChaCha20-Poly1305; the header is authenticated as AAD. The
+key is Argon2id(Recovery Key, per-install salt) — derived at setup and kept
+inside the encrypted DB, so daily backups need no typing. The plaintext copy
+is made with `sqlcipher_export` into an in-memory database and never touches
+disk. No compression (simpler; a typical shop DB is a few MB).
+
+**D98. Where backups go:** a folder the owner chooses (USB drive or a synced
+cloud folder) — daily, once, at start-up or within the hour, keeping the
+last 30 of this business type. Before upgrading existing data and before an
+update, an extra copy goes to the app's own folder (last 5) — useful for a
+failed upgrade, not a disaster (same disk). The reminder shows when there's
+no folder or the last good backup is older than 3 days.
+
+**D99. Restore** re-encrypts the backup with this computer's own key into a
+new file, swaps it in, and keeps the old file as `…before-restore-<time>`.
+Allowed before setup (new computer) without a PIN, otherwise owner + fresh
+PIN; always needs the Recovery Key. Everyone is signed out after.
+
+**D100. Damaged file or lost machine key:** the start screen explains it
+and offers "Restore from a backup". The unreadable file is renamed
+(`…unreadable-<time>`), never deleted, and a fresh one is created to
+restore into. Revisit never silently starts empty over existing data.
+
+**D101. Updates:** Tauri updater, one feed per business type
+(`latest-<type>.json` in the GitHub release), `requireSignedVersion`, no
+downgrades. The app calls the updater only from Rust commands (no JS
+permissions). Owner/manager can check; only the owner with a fresh PIN can
+install, after an automatic backup. Updates are disabled while
+`updater-key.pub` is empty, and the release fails if the key is set but the
+signing secret is missing. The updater is built without its ZIP/tar
+support (we ship plain NSIS installers), which also removes a vulnerable
+`zip` version from the dependency tree; TLS is Windows' own (SChannel).
+
+**D102. Code signing:** optional Authenticode signing (`osslsigncode`, PFX
+from a `release` environment secret) of the final installers in the publish
+job. Until a certificate exists, installers are unsigned and the README
+explains checksum verification (spec 8 allows this for v1).
+
+**D103. Lock on Windows lock / sleep:** a background check every 2 s —
+`OpenInputDesktop` fails while Windows is locked; a gap of over a minute
+between checks means the PC slept. Either signs everyone out (audited).
+Chosen over window-message hooks to avoid subclassing the webview window.
+
+**D104. Uninstall:** Tauri's "Delete the application data" checkbox (off by
+default) removes the DB and its key; our NSIS hook also removes the WhatsApp
+token from Credential Manager. Leaving it unticked keeps everything for a
+reinstall.
+
+**D105. Merging customers** (spec 5.2, owner + fresh PIN): visits, open
+offers, memberships and appointments move to the kept record; bills can't
+move (immutable, hash-chained), so they stay on the old record, which points
+to the kept one and counts towards its spend; the old mobile number still
+finds the kept customer. Birthday, anniversary and GST details fill gaps in
+the kept record. Marketing consent is **not** copied — the kept record's own
+consent stands. Queued messages to the old record are cancelled. The old
+record keeps no personal data. Duplicates are suggested by same name
+(ignoring case/spaces); nothing is merged automatically.
+
+**D106. Tax-record retention** (default 8 years, 6–20): Revisit never deletes
+bills, so the setting is a reminder used in Settings, the guides and at
+uninstall; owners confirm the period with their accountant.
+
+**D107. User guides** are Markdown in `docs/guide/` (one per business, same
+structure, that business's words and features), with screenshots from the
+Salon edition.
+
+**D108. GST menu after de-registering:** shown while any registration has
+ever been regular or composition (resolves D96).

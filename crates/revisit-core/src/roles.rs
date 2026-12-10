@@ -67,6 +67,12 @@ pub fn needs_reauth(p: Permission) -> bool {
     use Permission::*;
     matches!(
         p,
-        ManageUsers | ManageSecurity | ExportCustomers | EraseCustomer | ManageTax | ManageBackups
+        ManageUsers
+            | ManageSecurity
+            | ExportCustomers
+            | EraseCustomer
+            | ManageTax
+            | ManageBackups
+            | MergeCustomers
     )
 }

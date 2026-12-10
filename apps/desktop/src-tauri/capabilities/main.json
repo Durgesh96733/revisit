@@ -103,6 +103,19 @@
     "allow-hsn-suggestions",
     "allow-gst-summary",
     "allow-gst-export",
-    "allow-gst-mark-filed"
+    "allow-gst-mark-filed",
+    "allow-backup-status",
+    "allow-backup-choose-folder",
+    "allow-backup-now",
+    "allow-backup-set-retention",
+    "allow-backup-pick-file",
+    "allow-backup-inspect",
+    "allow-backup-restore",
+    "allow-app-set-aside-unreadable",
+    "allow-customer-duplicates",
+    "allow-customer-merge",
+    "allow-gst-menu",
+    "allow-update-check",
+    "allow-update-install"
   ]
 }

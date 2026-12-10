@@ -18,7 +18,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -46,6 +46,10 @@ pub struct AppStatus {
     pub session: Option<SessionInfo>,
     pub idle_timeout_secs: u64,
     pub audit_ok: bool,
+    /// For the owner's reminder: no backup folder yet, or the last good
+    /// backup is older than 3 days.
+    pub backup_folder_set: bool,
+    pub backup_overdue: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,6 +105,9 @@ pub struct Core {
     state: Mutex<State>,
     idle_secs: AtomicU64,
     startup_audit: AuditReport,
+    data_dir: PathBuf,
+    /// Kept to re-open the database after a restore.
+    key: keystore::DbKey,
     _lock: InstanceLock,
 }
 
@@ -132,7 +139,19 @@ impl Core {
             }
         };
         let mut conn = db::open_encrypted(&db_path, &key)?;
-        drop(key);
+        // A damaged file is found before anything is written to it.
+        let check: String = conn
+            .query_row("PRAGMA quick_check", [], |r| r.get(0))
+            .map_err(|_| AppError::DbCorrupt)?;
+        if check != "ok" {
+            return Err(AppError::DbCorrupt);
+        }
+        // Back up before any upgrade of existing data (spec 9.5 #36).
+        let version = db::schema_version(&conn).unwrap_or(0);
+        let latest = db::MIGRATIONS.last().map_or(0, |m| m.0);
+        if version > 0 && version < latest {
+            crate::backup::before_upgrade(&mut conn, data_dir, business_type)?;
+        }
         db::migrate(&mut conn)?;
 
         match db::get_setting(&conn, "business_type")? {
@@ -164,8 +183,105 @@ impl Core {
             state: Mutex::new(State::default()),
             idle_secs: AtomicU64::new(idle),
             startup_audit,
+            data_dir: data_dir.to_path_buf(),
+            key,
             _lock: lock,
         })
+    }
+
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    pub(crate) fn db_key(&self) -> &keystore::DbKey {
+        &self.key
+    }
+
+    /// Replace the open database file with `staging` (already encrypted with
+    /// this computer's key). The old file is kept as `rollback`. Everyone is
+    /// signed out. If anything fails, the old file is put back.
+    pub(crate) fn swap_database(
+        &self,
+        db_path: &Path,
+        staging: &Path,
+        rollback: &Path,
+    ) -> AppResult<()> {
+        let mut conn = self.conn();
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        let old = std::mem::replace(&mut *conn, crate::backup::placeholder()?);
+        drop(old);
+        let side = |ext: &str| PathBuf::from(format!("{}{ext}", db_path.to_string_lossy()));
+        std::fs::rename(db_path, rollback)?;
+        for ext in ["-wal", "-shm"] {
+            let _ = std::fs::rename(
+                side(ext),
+                PathBuf::from(format!("{}{ext}", rollback.to_string_lossy())),
+            );
+        }
+        let opened = (|| -> AppResult<Connection> {
+            std::fs::rename(staging, db_path)?;
+            let mut c = db::open_encrypted(db_path, &self.key)?;
+            db::migrate(&mut c)?;
+            if db::get_setting(&c, "business_type")?.as_deref() != Some(self.business_type.as_str())
+            {
+                return Err(AppError::BusinessTypeMismatch);
+            }
+            Ok(c)
+        })();
+        match opened {
+            Ok(c) => {
+                let idle = db::get_setting(&c, "idle_timeout_secs")?
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(DEFAULT_IDLE_SECS);
+                self.idle_secs.store(idle, Ordering::Relaxed);
+                *conn = c;
+                drop(conn);
+                let mut st = self.st();
+                st.session = None;
+                st.pending_owner = None;
+                Ok(())
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(db_path);
+                std::fs::rename(rollback, db_path)?;
+                *conn = db::open_encrypted(db_path, &self.key)?;
+                Err(e)
+            }
+        }
+    }
+
+    pub(crate) fn check_recovery_lock(&self) -> AppResult<()> {
+        let st = self.st();
+        if let Some(t) = st.recovery_blocked_until
+            && Instant::now() < t
+        {
+            return Err(AppError::LockedOut((t - Instant::now()).as_secs().max(1)));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn recovery_failed(&self) {
+        let mut st = self.st();
+        st.recovery_failures += 1;
+        let lock = auth::lockout_secs(st.recovery_failures as i64 + 2); // 3 free tries
+        if lock > 0 {
+            st.recovery_blocked_until = Some(Instant::now() + Duration::from_secs(lock as u64));
+        }
+        drop(st);
+        let _ = audit::append(
+            &self.conn(),
+            None,
+            "auth.recovery_failed",
+            "user",
+            "",
+            json!({}),
+        );
+    }
+
+    pub(crate) fn recovery_succeeded(&self) {
+        let mut st = self.st();
+        st.recovery_failures = 0;
+        st.recovery_blocked_until = None;
     }
 
     pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -246,10 +362,18 @@ impl Core {
     }
 
     pub fn status(&self) -> AppResult<AppStatus> {
-        let setup_complete = Self::setup_complete_inner(&self.conn())?;
+        let (setup_complete, backup) = {
+            let conn = self.conn();
+            (
+                Self::setup_complete_inner(&conn)?,
+                crate::backup::status(&conn)?,
+            )
+        };
         let mut st = self.st();
         self.expire_if_idle(&mut st);
         Ok(AppStatus {
+            backup_folder_set: backup.folder.is_some(),
+            backup_overdue: backup.overdue,
             business_type: self.business_type,
             setup_complete,
             session: st.session.as_ref().map(|s| s.info.clone()),
@@ -552,6 +676,21 @@ impl Core {
         }
     }
 
+    /// Sign everyone out at once: Windows was locked, or the computer slept.
+    pub fn lock_now(&self, reason: &str) {
+        let taken = self.st().session.take();
+        if let Some(s) = taken {
+            let _ = audit::append(
+                &self.conn(),
+                Some(s.info.user_id),
+                "auth.locked",
+                "user",
+                &s.info.user_id.to_string(),
+                json!({"reason": reason}),
+            );
+        }
+    }
+
     /// Re-enter the current user's PIN before a sensitive screen. A typo
     /// just returns an error (with tries left); only an actual lockout ends
     /// the session.
@@ -593,14 +732,7 @@ impl Core {
 
     /// Reset the owner's PIN using the Recovery Key (no other way exists).
     pub fn reset_owner_secret(&self, recovery_key: &str, new_secret: &str) -> AppResult<()> {
-        {
-            let st = self.st();
-            if let Some(t) = st.recovery_blocked_until
-                && Instant::now() < t
-            {
-                return Err(AppError::LockedOut((t - Instant::now()).as_secs().max(1)));
-            }
-        }
+        self.check_recovery_lock()?;
         auth::check_new_secret(new_secret, auth::MIN_PIN_PRIVILEGED)
             .map_err(AppError::Validation)?;
         let conn = self.conn();
@@ -611,15 +743,7 @@ impl Core {
             .is_some_and(|n| auth::verify_secret(&n, &verifier));
         if !ok {
             drop(conn);
-            let mut st = self.st();
-            st.recovery_failures += 1;
-            let lock = auth::lockout_secs(st.recovery_failures as i64 + 2); // 3 free tries
-            if lock > 0 {
-                st.recovery_blocked_until = Some(Instant::now() + Duration::from_secs(lock as u64));
-            }
-            drop(st);
-            let conn = self.conn();
-            audit::append(&conn, None, "auth.recovery_failed", "user", "", json!({}))?;
+            self.recovery_failed();
             return Err(AppError::validation("That Recovery Key is not correct."));
         }
         let new_hash = auth::hash_secret(new_secret)?;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-app-set-aside-unreadable"
+description = "Enables the app_set_aside_unreadable command without any pre-configured scope."
+commands.allow = ["app_set_aside_unreadable"]
+
+[[permission]]
+identifier = "deny-app-set-aside-unreadable"
+description = "Denies the app_set_aside_unreadable command without any pre-configured scope."
+commands.deny = ["app_set_aside_unreadable"]

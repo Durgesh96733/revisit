@@ -184,14 +184,30 @@ pub fn create(conn: &Connection, c: &CustomerInput, user_id: i64) -> AppResult<i
 }
 
 pub fn find_by_phone(conn: &Connection, phone_e164: &str) -> AppResult<Option<i64>> {
-    Ok(conn
+    let direct = conn
         .query_row(
             "SELECT id FROM customers WHERE phone_e164 = ?1 AND erased_at IS NULL",
             [phone_e164],
             |r| r.get(0),
         )
+        .optional()?;
+    if direct.is_some() {
+        return Ok(direct);
+    }
+    // A number from a customer who was merged into another finds that one.
+    Ok(conn
+        .query_row(
+            "SELECT t.id FROM customers m JOIN customers t ON t.id = m.merged_into
+             WHERE m.merged_phone = ?1 AND t.erased_at IS NULL ORDER BY m.id DESC LIMIT 1",
+            [phone_e164],
+            |r| r.get(0),
+        )
         .optional()?)
 }
+
+/// Bills of a customer include those of customers merged into them.
+pub const OWN_OR_MERGED: &str =
+    "(SELECT ?1 UNION ALL SELECT id FROM customers WHERE merged_into = ?1)";
 
 /// Median of the last up-to-10 gaps between visit dates, in days.
 pub fn median_gap(dates: &[Ymd]) -> Option<i64> {
@@ -271,8 +287,10 @@ pub fn summary(
         .optional()?
         .is_some();
     let spend: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(total_paise), 0) FROM invoices
-         WHERE customer_id = ?1 AND doc_type <> 'credit_note' AND status = 'final'",
+        &format!(
+            "SELECT COALESCE(SUM(total_paise), 0) FROM invoices
+             WHERE customer_id IN {OWN_OR_MERGED} AND doc_type <> 'credit_note' AND status = 'final'"
+        ),
         [id],
         |r| r.get(0),
     )?;

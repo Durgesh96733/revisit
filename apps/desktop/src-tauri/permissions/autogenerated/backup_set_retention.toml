@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-backup-set-retention"
+description = "Enables the backup_set_retention command without any pre-configured scope."
+commands.allow = ["backup_set_retention"]
+
+[[permission]]
+identifier = "deny-backup-set-retention"
+description = "Denies the backup_set_retention command without any pre-configured scope."
+commands.deny = ["backup_set_retention"]

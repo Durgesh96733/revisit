@@ -26,6 +26,10 @@ Or pick your business below and download only that installer. No admin rights ne
 | Boutique | [Revisit-Boutique-Setup.exe](https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Boutique-Setup.exe) |
 | Clinic | [Revisit-Clinic-Setup.exe](https://github.com/Durgesh96733/revisit/releases/latest/download/Revisit-Clinic-Setup.exe) |
 
+**User guides:** [Café](docs/guide/cafe.md) · [Salon](docs/guide/salon.md) ·
+[Gym](docs/guide/gym.md) · [Boutique](docs/guide/boutique.md) ·
+[Clinic](docs/guide/clinic.md)
+
 
 
 **System requirements:** Windows 10 (21H2 or later) or Windows 11, 64-bit.
@@ -33,9 +37,10 @@ The installer fetches Microsoft WebView2 automatically if it is missing.
 
 ### Verify your download
 
-The installers are **not yet code-signed** (planned for Phase 6), so Windows
-SmartScreen may show "Unknown publisher". Before running the installer, check
-it matches the published checksum:
+The installers are **not code-signed yet** (a code-signing certificate hasn't
+been bought), so Windows SmartScreen may show "Unknown publisher". The release
+pipeline signs them automatically once a certificate is added. Until then,
+check the installer matches the published checksum before running it:
 
 1. Download `SHA256SUMS.txt` from the same release.
 2. In PowerShell, in your Downloads folder, run:
@@ -55,6 +60,16 @@ it matches the published checksum:
   It is the only way to reset a forgotten owner PIN or restore a backup on a
   new computer. There is **no master password and no backdoor**. Print it and
   keep it somewhere safe.
+- **Back up from day one:** Settings → Backups & updates → choose a USB drive
+  or OneDrive folder. Revisit saves an encrypted backup daily (keeps 30),
+  reminds you if the last one is over 3 days old, and backs up before every
+  update. Backups open only with your Recovery Key, on any computer.
+- **New computer:** install the same business's Revisit, click "Restore a
+  backup" on the first screen, choose the backup and enter the Recovery Key.
+- **Updates** are offered to the owner, never forced, and installed only if
+  they're signed by the Revisit release key and are for the same business.
+- **Uninstall** asks whether to delete your data (off by default). Keep a
+  backup: bills must be kept for the years GST law requires.
 
 ## WhatsApp messages and privacy
 
