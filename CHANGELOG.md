@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-11 (first pilot release)
+
+The first release of Revisit for Café, Salon, Gym, Boutique and Clinic:
+billing with GST invoices, customer retention with WhatsApp, business
+modules, reports, GST returns support, encrypted backups and signed updates.
+Everything in the phase notes below is included.
+
+**Before you use it:**
+- The installers aren't code-signed yet, so Windows shows a warning the first
+  time. The download page shows how to get past it.
+- The GSTR-1 file is made in the GST offline tool's 3.2.2 format. The GST
+  portal may list a newer tool; ask your accountant to check the file
+  imports cleanly, or use the Excel sheets in the accountant pack.
+- Keep your Recovery Key safe and choose a backup folder on day one.
+
 ### Download page
 - Step-by-step install guide with pictures of each Windows warning (keep the download, More info, Run anyway), plus what to do if antivirus removes the file.
 
