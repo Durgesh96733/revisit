@@ -2,8 +2,10 @@
 // 9.8 #49). Runs in CI on every PR. Exits non-zero on any violation.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+// fileURLToPath, not .pathname: on Windows .pathname is "/D:/..." and breaks paths.
+const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => readFileSync(join(root, p), "utf8");
 const errors = [];
 const fail = (m) => errors.push(m);
