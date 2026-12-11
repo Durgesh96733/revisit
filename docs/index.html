@@ -47,6 +47,32 @@
   code { font-family: Consolas, ui-monospace, monospace; font-size: 13px; background: var(--bg); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; word-break: break-all; }
   .note { border-left: 4px solid #f59e0b; }
   a { color: var(--brand); }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 16px; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .step .n { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700; align-items: center; justify-content: center; margin-right: 8px; }
+  .step h3 { margin: 0; font-size: 17px; display: flex; align-items: center; }
+  .step p { margin: 0; color: var(--muted); font-size: 15px; }
+  .pic { border-radius: 10px; border: 1px solid #cbd5e1; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; font-size: 12px; line-height: 1.35; user-select: none; }
+  .pic .bar { background: #f1f5f9; color: #334155; padding: 6px 10px; border-bottom: 1px solid #e2e8f0; font-size: 11px; }
+  .dlwarn { background: #fff; color: #1e293b; padding: 10px; }
+  .dlwarn .file { font-weight: 600; }
+  .dlwarn .warn { color: #b45309; margin: 4px 0 20px; }
+  .row { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  .b { border: 1px solid #94a3b8; border-radius: 4px; padding: 3px 9px; background: #fff; color: #1e293b; }
+  .smart { background: #0b5cad; color: #fff; padding: 14px 14px 12px; min-height: 150px; display: flex; flex-direction: column; }
+  .smart .t { font-size: 17px; font-weight: 300; margin-bottom: 6px; }
+  .smart .link { text-decoration: underline; display: inline-block; margin: 20px 0 4px; }
+  .smart .info { font-size: 11px; opacity: .95; }
+  .smart .row { margin-top: auto; padding-top: 22px; }
+  .smart .b { background: transparent; color: #fff; border-color: #fff; }
+  .hl { outline: 3px solid #facc15; outline-offset: 2px; border-radius: 3px; font-weight: 700; position: relative; }
+  .hl::after { content: "click"; position: absolute; top: -20px; right: -6px; background: #facc15; color: #1e293b; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; text-decoration: none; }
+  .inst { background: #fff; color: #1e293b; padding: 12px; min-height: 150px; display: flex; flex-direction: column; gap: 6px; }
+  .inst .t { font-weight: 600; font-size: 13px; }
+  .inst .prog { height: 8px; border-radius: 4px; background: #e2e8f0; overflow: hidden; }
+  .inst .prog i { display: block; height: 100%; width: 70%; background: #0f766e; }
+  .inst .row { margin-top: auto; }
+  .help { margin-top: 16px; }
   footer { margin-top: 56px; text-align: center; font-size: 14px; color: var(--muted); }
 </style>
 </head>
@@ -104,9 +130,8 @@
         <h3>How to install</h3>
         <ol>
           <li>Click your business above to download its installer.</li>
-          <li>Open the downloaded file.</li>
-          <li>If Windows shows <strong>“Windows protected your PC”</strong>, click <strong>More info</strong> → <strong>Run anyway</strong>. This appears because the app isn't code-signed yet. To be extra sure the file is genuine, see “Check your download”.</li>
-          <li>Follow the setup. It takes under 10 minutes: add what you sell, your bill details, and an owner PIN.</li>
+          <li>Open the downloaded file and follow the <a href="#install-steps">steps with pictures below</a>. Windows may warn you twice; that's expected.</li>
+          <li>Setup takes under 10 minutes: add what you sell, your bill details, and an owner PIN.</li>
         </ol>
       </div>
       <div class="box">
@@ -122,6 +147,71 @@
         <p>To be sure the file is genuine, open PowerShell in your Downloads folder and run
           <code>Get-FileHash .\Revisit-Salon-Setup.exe</code> (use your file's name). The result must match the line for that file in
           <a href="https://github.com/Durgesh96733/revisit/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install-steps">
+    <h2>Installing on Windows, step by step</h2>
+    <p class="pick" style="text-align:left;margin:4px 0 0">Revisit isn't code-signed yet, so Windows doesn't recognise it and shows warnings the first time. They are normal for new software from a small developer. You only see them once.</p>
+    <div class="steps">
+      <div class="step">
+        <h3><span class="n">1</span>Keep the download</h3>
+        <p>Your browser may say the file <strong>isn't commonly downloaded</strong>. Click <strong>⋯</strong> next to it, then <strong>Keep</strong> (in Edge: <strong>Show more → Keep anyway</strong>).</p>
+        <div class="pic" aria-hidden="true">
+          <div class="bar">Downloads</div>
+          <div class="dlwarn">
+            <div class="file">Revisit-Salon-Setup.exe</div>
+            <div class="warn">⚠ isn't commonly downloaded. Make sure you trust it before you open it.</div>
+            <div class="row"><span class="b">Delete</span><span class="b hl">Keep</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <h3><span class="n">2</span>Click “More info”</h3>
+        <p>Open the file. A blue box says <strong>Windows protected your PC</strong> and only shows “Don't run”. Click the small <strong>More info</strong> link.</p>
+        <div class="pic" aria-hidden="true">
+          <div class="smart">
+            <div class="t">Windows protected your PC</div>
+            <div>Windows stopped an unrecognised app from starting. Running this app might put your PC at risk.</div>
+            <div><span class="link hl">More info</span></div>
+            <div class="row"><span class="b">Don't run</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <h3><span class="n">3</span>Click “Run anyway”</h3>
+        <p>Check the app name says <strong>Revisit-…-Setup.exe</strong>, then click <strong>Run anyway</strong>.</p>
+        <div class="pic" aria-hidden="true">
+          <div class="smart">
+            <div class="t">Windows protected your PC</div>
+            <div class="info">App: Revisit-Salon-Setup.exe<br>Publisher: Unknown publisher</div>
+            <div class="row"><span class="b hl">Run anyway</span><span class="b">Don't run</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <h3><span class="n">4</span>Install</h3>
+        <p>The Revisit installer opens. Click <strong>Next</strong> and <strong>Install</strong>. No admin password is needed. Revisit then opens by itself.</p>
+        <div class="pic" aria-hidden="true">
+          <div class="bar">Revisit Salon Setup</div>
+          <div class="inst">
+            <div class="t">Installing Revisit Salon…</div>
+            <div class="prog"><i></i></div>
+            <div>Please wait while Revisit is installed.</div>
+            <div class="row"><span class="b">Back</span><span class="b hl">Next</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cols help">
+      <div class="box note">
+        <h3>Antivirus removed the file?</h3>
+        <p>Some antivirus programs are strict with new software. Open your antivirus, find Revisit in its <strong>quarantine</strong> or <strong>blocked</strong> list, choose <strong>Restore</strong> or <strong>Allow</strong>, then run the installer again. Only do this for a file downloaded from this page.</p>
+      </div>
+      <div class="box">
+        <h3>Never see these warnings again</h3>
+        <p>Once installed, Revisit updates itself (the owner clicks <strong>Install</strong> in Settings). Updates are checked with Revisit's own signature, so Windows doesn't warn again.</p>
       </div>
     </div>
   </section>

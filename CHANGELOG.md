@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Download page
+- Step-by-step install guide with pictures of each Windows warning (keep the download, More info, Run anyway), plus what to do if antivirus removes the file.
+
 ### Phase 7 — Security review
 - Restoring an older backup no longer turns back time: bill numbers already used, filed GST periods, the clock check, erased customers and opt-outs are all kept. Before restoring, you're told how many newer bills will be removed and must confirm.
 - Settings → Security → **Compare with a backup**: checks that no saved bill or activity-log entry has been changed or removed since that backup.
