@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Setup
+- The WhatsApp step now says where automatic sending is switched on (Settings → WhatsApp) instead of "available in a later update".
+
 ## [0.1.0] — 2026-12-11 (first pilot release)
 
 The first release of Revisit for Café, Salon, Gym, Boutique and Clinic:
