@@ -148,7 +148,7 @@
   "setup.msg.assisted": "Assisted send (free, no setup)",
   "setup.msg.assistedHelp": "Revisit opens WhatsApp with the message ready; you press send.",
   "setup.msg.automatic": "Automatic (WhatsApp Business API)",
-  "setup.msg.automaticLater": "Available in a later update.",
+  "setup.msg.automaticLater": "Set up later in Settings → WhatsApp. Needs a WhatsApp Business API account from Meta.",
   "setup.msg.owner": "Your WhatsApp number (for the weekly report)",
   "setup.msg.quietFrom": "No messages after",
   "setup.msg.quietTo": "…until",
