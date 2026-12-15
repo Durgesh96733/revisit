@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Revisit — billing that brings your regulars back</title>
 <meta name="description" content="Windows billing app for cafés, salons, gyms, boutiques and clinics. Spots regulars who stopped coming and helps win them back.">
@@ -47,7 +47,7 @@
   code { font-family: Consolas, ui-monospace, monospace; font-size: 13px; background: var(--bg); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; word-break: break-all; }
   .note { border-left: 4px solid #f59e0b; }
   a { color: var(--brand); }
-  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 16px; }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; margin-top: 16px; }
   .step { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
   .step .n { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700; align-items: center; justify-content: center; margin-right: 8px; }
   .step h3 { margin: 0; font-size: 17px; display: flex; align-items: center; }
@@ -73,6 +73,7 @@
   .inst .prog i { display: block; height: 100%; width: 70%; background: #0f766e; }
   .inst .row { margin-top: auto; }
   .help { margin-top: 16px; }
+  .shot { width: 100%; height: auto; border-radius: 10px; border: 1px solid #cbd5e1; }
   footer { margin-top: 56px; text-align: center; font-size: 14px; color: var(--muted); }
 </style>
 </head>
@@ -170,25 +171,12 @@
       <div class="step">
         <h3><span class="n">2</span>Click “More info”</h3>
         <p>Open the file. A blue box says <strong>Windows protected your PC</strong> and only shows “Don't run”. Click the small <strong>More info</strong> link.</p>
-        <div class="pic" aria-hidden="true">
-          <div class="smart">
-            <div class="t">Windows protected your PC</div>
-            <div>Windows stopped an unrecognised app from starting. Running this app might put your PC at risk.</div>
-            <div><span class="link hl">More info</span></div>
-            <div class="row"><span class="b">Don't run</span></div>
-          </div>
-        </div>
+        <img class="shot" src="img/windows-warning-1.png" width="520" height="262" alt="Windows protected your PC screen with the More info link highlighted">
       </div>
       <div class="step">
         <h3><span class="n">3</span>Click “Run anyway”</h3>
         <p>Check the app name says <strong>Revisit-…-Setup.exe</strong>, then click <strong>Run anyway</strong>.</p>
-        <div class="pic" aria-hidden="true">
-          <div class="smart">
-            <div class="t">Windows protected your PC</div>
-            <div class="info">App: Revisit-Salon-Setup.exe<br>Publisher: Unknown publisher</div>
-            <div class="row"><span class="b hl">Run anyway</span><span class="b">Don't run</span></div>
-          </div>
-        </div>
+        <img class="shot" src="img/windows-warning-2.png" width="520" height="285" alt="Windows protected your PC screen showing App: Revisit-Cafe-Setup.exe with the Run anyway button highlighted">
       </div>
       <div class="step">
         <h3><span class="n">4</span>Install</h3>
