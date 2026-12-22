@@ -4,15 +4,16 @@ Revisit is a Windows desktop app for cafés, salons, gyms, boutiques and clinics
 Staff bill customers at the counter; because every bill is linked to a customer,
 Revisit notices when regulars stop coming and helps win them back.
 
-> **Status: all 7 build phases done; not yet released.** Encrypted
-> database, owner PIN + Recovery Key, staff roles and audit log; setup wizard
-> and catalog; billing with GST invoices, credit notes and day end; the
-> retention engine with WhatsApp messaging; business modules, reports and
-> exports; GST returns support; encrypted backups, restore and signed
-> updates; and a full security review ([SECURITY.md](SECURITY.md)). Before
-> the first public release: add a code-signing certificate and switch on the
-> GitHub settings in [docs/RELEASING.md](docs/RELEASING.md#before-the-first-public-release).
-> See [CHANGELOG.md](CHANGELOG.md).
+> **Status: v0.1.0 pilot release is out.** It covers GST billing, customer
+> retention with WhatsApp, reports, encrypted backups and signed updates.
+> The installers aren't code-signed yet, so Windows shows a warning on first
+> install. See [CHANGELOG.md](CHANGELOG.md) and [SECURITY.md](SECURITY.md).
+>
+> **Run a shop?** Tell me what slows you down by
+> [opening an issue](https://github.com/Durgesh96733/revisit/issues).
+
+![Billing screen](docs/guide/img/billing-gst-business.png)
+![Reports screen](docs/guide/img/reports.png)
 
 ## Download
 
